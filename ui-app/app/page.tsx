@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import { AnalyticsView, type AnalyticsCache } from "@/components/AnalyticsView";
 import { PredictionsView } from "@/components/PredictionsView";
+import { ProcessDashboard } from "@/components/ProcessDashboard";
 import { ProcessList } from "@/components/ProcessList";
 import { ProcessLogs } from "@/components/ProcessLogs";
 import { RunForm } from "@/components/RunForm";
@@ -182,6 +183,12 @@ export default function Home() {
             <section>
               <div className="status-heading">
                 <h2>Status on port {selected.port}</h2>
+                {selected.status.role && (
+                  <span>
+                    <span className="pill-label">PID</span>{" "}
+                    <strong>{selected.status.pid ?? "unavailable"}</strong>
+                  </span>
+                )}
                 <span>
                   <span className="pill-label">When started</span>{" "}
                   <strong>{formatStartedAt(selected.status.startedAtMillis)}</strong>
@@ -196,6 +203,9 @@ export default function Home() {
                 </button>
               </div>
               {shutdownMessage && <p>{shutdownMessage}</p>}
+              {selected.status.role === "manager" && (
+                <ProcessDashboard manager={selected} responders={responders} baseUrl={config.baseUrl} />
+              )}
               <RunTable
                 runs={selected.status.runs}
                 baseUrl={config.baseUrl}

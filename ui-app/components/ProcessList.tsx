@@ -1,27 +1,10 @@
-import type { Responder, RunType, StatusResponse } from "@/lib/types";
+import { workerDescription } from "@/lib/status-client";
+import type { Responder } from "@/lib/types";
 
 interface ProcessListProps {
   responders: Responder[];
   selectedPort: number | null;
   onSelect: (port: number) => void;
-}
-
-const runDescriptions: Record<RunType, string> = {
-  SINGLE_TRAINING: "Training",
-  BATCH_TRAINING: "Training",
-  SIMULATION: "Simulation",
-  DOWNLOAD: "Data download",
-  ODDS_DOWNLOAD: "Odds download",
-};
-
-function workerDescription(status: StatusResponse): string {
-  const active = status.runs
-    .filter((run) => run.state === "RUNNING")
-    .map((run) => {
-      const description = run.runType ? runDescriptions[run.runType] : "Working";
-      return run.sport ? `${run.sport.toUpperCase()} ${description}` : description;
-    });
-  return active.length ? [...new Set(active)].join(" / ") : "Idle";
 }
 
 export function ProcessList({

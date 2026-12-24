@@ -112,6 +112,18 @@ export function actualWinner(game: ScheduleGame): string | null {
   return game.homeScore > game.awayScore ? game.homeTeam : game.awayTeam;
 }
 
+export function bookmakerPickedWrong(game: ScheduleGame): boolean {
+  if (!game.h2h) return false;
+  const probability = (price: number) => price < 0
+    ? -price / (100 - price)
+    : 100 / (100 + price);
+  const home = probability(game.h2h.home);
+  const away = probability(game.h2h.away);
+  const winner = actualWinner(game);
+  return (winner === game.homeTeam && home < away) ||
+    (winner === game.awayTeam && away < home);
+}
+
 export function recentResult(game: ScheduleGame, scores: ReadonlyMap<string, string>): RecentResult {
   const prediction = predict(game, scores);
   const actual = actualWinner(game);

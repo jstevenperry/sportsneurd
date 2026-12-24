@@ -9,10 +9,12 @@ import secrets
 import signal
 import socket
 import tempfile
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import psutil
 import uvicorn
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -108,7 +110,7 @@ class WorkerActivityMiddleware:
         if root_path and path.startswith(root_path + "/"):
             path = path[len(root_path) :]
         if (
-            path in ("/status", "/status/logs")
+            path in ("/status", "/status/logs", "/status/metrics")
             or (path == "/status/shutdown" and scope["method"] == "POST")
             or path.startswith("/_worker/")
         ):
@@ -304,9 +306,32 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
         result = service.snapshot().to_dict()
         if lifecycle:
             result["role"] = "worker"
+            result["managerId"] = os.environ.get("SPORTSNEURD_MANAGER_ID")
         elif manager:
             result["role"] = "manager"
+            result["managerId"] = manager.manager_id
+        if lifecycle or manager:
+            result["pid"] = os.getpid()
         return result
+
+    if manager is not None or lifecycle is not None:
+
+        @app.get("/status/metrics")
+        def process_metrics() -> dict[str, int | float]:
+            process = psutil.Process()
+            cpu_count = os.cpu_count()
+            if cpu_count is None:
+                raise RuntimeError("Could not determine logical CPU count")
+            with process.oneshot():
+                return {
+                    "cpuSeconds": time.process_time(),
+                    "sampledAt": time.monotonic(),
+                    "cpuCount": cpu_count,
+                    "memoryBytes": process.memory_info().rss,
+                    "systemMemoryBytes": psutil.virtual_memory().total,
+                    "threads": process.num_threads(),
+                    "uptimeSeconds": time.time() - process.create_time(),
+                }
 
     if manager is not None:
 

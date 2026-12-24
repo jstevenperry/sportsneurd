@@ -80,7 +80,10 @@ def test_real_worker_start_reuse_logs_and_idle_exit(tmp_path: Path) -> None:
         assert actual_port == port
         url = f"http://127.0.0.1:{port}"
         with httpx.Client(trust_env=False, timeout=5) as client:
-            assert client.get(f"{url}/status").json()["role"] == "worker"
+            status = client.get(f"{url}/status").json()
+            assert status["role"] == "worker"
+            assert status["managerId"] == manager.manager_id
+            assert status["pid"] == worker.process.pid
             assert client.post(f"{url}/nfl/networks", json={}).status_code == 409
             assert client.post(
                 f"{url}/nfl/networks", json={}, headers={"X-Worker-Lease": lease}
@@ -97,6 +100,17 @@ def test_real_worker_start_reuse_logs_and_idle_exit(tmp_path: Path) -> None:
             assert new_lease != lease
             assert not manager.lease_action(port, lease, "release")
             assert manager.lease_action(port, new_lease, "release")
+            deadline = time.monotonic() + 10
+            samples = 0
+            while time.monotonic() < deadline and worker.process.poll() is None:
+                try:
+                    metrics = client.get(f"{url}/status/metrics")
+                    metrics.raise_for_status()
+                    samples += 1
+                except httpx.ConnectError:
+                    break
+                time.sleep(0.1)
+            assert samples > 0
             worker.process.wait(timeout=10)
             manager.reap()
             assert worker.log.closed

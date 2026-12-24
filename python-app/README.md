@@ -87,7 +87,7 @@ it returns 503 without killing or discarding the live worker. Retry if a
 worker's shutdown takes longer.
 
 The manager's `/status` contains `"role":"manager"`; workers report
-`"role":"worker"`. Clients use:
+`"role":"worker"`. Both include their process ID as `pid`. Clients use:
 
 1. `POST /manager/workers/acquire` →
    `{"port":8288,"leaseId":"...","leaseSeconds":900}`.
@@ -122,7 +122,12 @@ of bytes); poll repeatedly until no new text is returned. Invalid UTF-8 is
 replaced. The worker's startup, stdout, stderr, and inherited child output share
 an unbounded temporary file, so storage usage grows with output. Logs are
 available only while the worker is alive, not after exit. Do not bind these
-unauthenticated status/log endpoints to an untrusted network.
+unauthenticated status, metrics, or log endpoints to an untrusted network.
+
+`GET /status/metrics` on a manager or worker returns the process CPU time,
+monotonic sample time, logical CPU count, resident memory, host physical memory, thread count, and
+uptime. It measures the server process, not its child processes. Reading metrics
+does not extend a worker's idle timeout.
 
 Idle shutdown starts after the last request, run, or reservation ends; polling
 does not extend it. `POST /status/shutdown` can also stop an idle managed worker;

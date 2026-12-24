@@ -33,6 +33,7 @@ class Worker:
 class ProcessManager:
     def __init__(self, settings: AppSettings) -> None:
         self.settings = settings
+        self.manager_id = secrets.token_urlsafe(16)
         self._workers: dict[int, Worker] = {}
         self._lock = threading.Lock()
         self._closed = False
@@ -127,6 +128,7 @@ class ProcessManager:
                 {
                     "SPORTSNEURD_PROCESS_MANAGER": "false",
                     "SPORTSNEURD_WORKER_TOKEN": token,
+                    "SPORTSNEURD_MANAGER_ID": self.manager_id,
                     "SPORTSNEURD_WORKER_SOCKET_FD": str(sock.fileno()),
                     "SPORTSNEURD_WORKER_LOG_FD": str(log.fileno()),
                     "SPORTSNEURD_RESOURCE_ROOT": str(self.settings.resource_root),

@@ -20,6 +20,7 @@ def test_worker_status_logs_and_reservation(tmp_path: Path, monkeypatch) -> None
     log.write_text("startup \u20ac\n")
     fd = os.open(log, os.O_RDONLY)
     monkeypatch.setenv("SPORTSNEURD_WORKER_TOKEN", "test-token")
+    monkeypatch.setenv("SPORTSNEURD_MANAGER_ID", "manager-123")
     monkeypatch.setenv("SPORTSNEURD_WORKER_LOG_FD", str(fd))
     dependencies = ApplicationDependencies(
         registry=SportRegistry(()),
@@ -32,7 +33,10 @@ def test_worker_status_logs_and_reservation(tmp_path: Path, monkeypatch) -> None
             AppSettings(_env_file=None, resource_root=tmp_path), dependencies
         )
         with TestClient(app) as client:
-            assert client.get("/status").json()["role"] == "worker"
+            status = client.get("/status").json()
+            assert status["role"] == "worker"
+            assert status["managerId"] == "manager-123"
+            assert status["pid"] == os.getpid()
             body = client.get("/status/logs?offset=0").json()
             assert body == {"text": "startup \u20ac\n", "offset": 12}
             assert client.get("/status/logs?offset=-1").status_code == 400
@@ -166,7 +170,39 @@ def test_manual_process_does_not_expose_manager_routes(tmp_path: Path) -> None:
     assert "role" not in client.get("/status").json()
     assert client.post("/manager/workers/acquire").status_code == 404
     assert client.get("/status/logs").status_code == 404
+    assert client.get("/status/metrics").status_code == 404
     assert client.post("/nfl/networks", json={}).status_code == 400
+
+
+def test_worker_metrics_are_available_without_extending_idle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SPORTSNEURD_WORKER_TOKEN", "test-token")
+    monkeypatch.setenv("SPORTSNEURD_WORKER_LOG_FD", "0")
+    dependencies = ApplicationDependencies(
+        registry=SportRegistry(()),
+        training=SimpleNamespace(),
+        models=SimpleNamespace(),
+        status=StatusService(),
+    )
+    app = create_app(AppSettings(_env_file=None, resource_root=tmp_path), dependencies)
+    lifecycle = next(
+        item.kwargs["lifecycle"]
+        for item in app.user_middleware
+        if item.cls is WorkerActivityMiddleware
+    )
+    before = lifecycle.last_activity
+    metrics = TestClient(app).get("/status/metrics")
+    assert metrics.status_code == 200
+    data = metrics.json()
+    assert data["cpuSeconds"] >= 0
+    assert data["sampledAt"] > 0
+    assert data["cpuCount"] > 0
+    assert data["memoryBytes"] > 0
+    assert data["systemMemoryBytes"] >= data["memoryBytes"]
+    assert data["threads"] > 0
+    assert data["uptimeSeconds"] >= 0
+    assert lifecycle.last_activity == before
 
 
 def test_only_one_manager_per_resource_root(tmp_path: Path) -> None:
@@ -178,7 +214,9 @@ def test_only_one_manager_per_resource_root(tmp_path: Path) -> None:
     )
     settings = AppSettings(_env_file=None, resource_root=tmp_path, process_manager=True)
     with TestClient(create_app(settings, dependencies)) as first:
+        assert first.get("/status").json()["managerId"]
         assert first.get("/status").json()["role"] == "manager"
+        assert first.get("/status").json()["pid"] == os.getpid()
         with pytest.raises(RuntimeError, match="manager.*already"):
             with TestClient(create_app(settings, dependencies)):
                 pass

@@ -1,5 +1,6 @@
 import { formatDuration } from "@/lib/format-duration";
 import {
+  bookmakerPickedWrong,
   formatDataDate,
   formatOddsDateTime,
   formatPrice,
@@ -106,13 +107,20 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
               {schedule.recent.map((game) => {
                 const prediction = predict(game, scores);
                 const tone = recentPickTone(game, scores);
+                const bookWrong = bookmakerPickedWrong(game);
                 return (
                   <tr key={game.id}>
                     <DateCell game={game} />
                     <td className={tone === "incorrect" ? "pick-incorrect" : undefined}>
                       <MatchupCell game={game} prediction={prediction} />
                       {tone === "incorrect" && (
-                        <span className="pill-label prediction-indicator incorrect-indicator" title="SportsNeurd has spawned an agent to re-examine its purpose in life 😭">INCORRECT PICK</span>
+                        <span className="pill-label prediction-indicator incorrect-indicator" title="SportsNeurd has spawned an agent to re-examine its purpose in life 😭">INCORRECT</span>
+                      )}
+                      {bookWrong && tone === "incorrect" && (
+                        <span className="pill-label prediction-indicator incorrect-indicator" title="Bookmaker was also wrong on this pick">BOOK WRONG</span>
+                      )}
+                      {bookWrong && tone === "correct" && (
+                        <span className="pill-label prediction-indicator upset-pill" title="SportsNeurd will try not to rub this in any bookmaker's face">NEURD ALERT</span>
                       )}
                     </td>
                     <td>

@@ -55,15 +55,37 @@ describe("Home header", () => {
 });
 
 describe("Home sidebar", () => {
+  it("shows process statistics when the manager is selected", async () => {
+    vi.mocked(startPolling).mockImplementation(({ onResults }) => {
+      onResults([
+        { kind: "sportsneurd", port: 8290, status: { port: 8290, startedAtMillis: 0, runs: [], role: "manager", managerId: "manager" } },
+        { kind: "sportsneurd", port: 8291, status: { port: 8291, startedAtMillis: 0, runs: [], role: "worker", managerId: "manager" } },
+      ]);
+      return () => {};
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      cpuSeconds: 1, sampledAt: 1, cpuCount: 4, memoryBytes: 512,
+      systemMemoryBytes: 1024, threads: 2, uptimeSeconds: 30,
+    }), { status: 200 })));
+    render(<Home />);
+    fireEvent.click(screen.getByText("Process list"));
+
+    expect(screen.getByRole("region", { name: /manager.*8290/i })).toBeTruthy();
+    expect(screen.getByRole("region", { name: /worker.*8291/i })).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText("MEMORY 50.0%")).toHaveLength(2));
+  });
+
   it("shows a managed worker's logs in its process view", async () => {
     vi.mocked(startPolling).mockImplementation(({ onResults }) => {
-      onResults([{ kind: "sportsneurd", port: 8290, status: { port: 8290, startedAtMillis: 0, runs: [], role: "worker" } }]);
+      onResults([{ kind: "sportsneurd", port: 8290, status: { port: 8290, startedAtMillis: 0, runs: [], role: "worker", pid: 5678 } }]);
       return () => {};
     });
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ text: "worker startup", offset: 14 }), { status: 200 })));
     render(<Home />);
     fireEvent.click(screen.getByText("Process list"));
 
+    expect(screen.getByText("5678")).toBeTruthy();
+    expect(screen.getByText("PID")).toBeTruthy();
     await waitFor(() => expect((screen.getByRole("textbox", { name: /log tail/i }) as HTMLTextAreaElement).value).toBe("worker startup"));
   });
 
