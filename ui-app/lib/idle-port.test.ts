@@ -13,6 +13,22 @@ const sportsneurd = (port: number, states: RunStatus["state"][]): Responder =>
   }) as unknown as Responder;
 
 describe("findIdlePort", () => {
+  it("does not select the manager as an idle worker", () => {
+    const manager: Responder = {
+      kind: "sportsneurd", port: 8287,
+      status: { port: 8287, startedAtMillis: 0, runs: [], role: "manager" },
+    };
+    expect(findIdlePort([manager])).toBeNull();
+  });
+
+  it("does not select a managed worker without a lease", () => {
+    const worker: Responder = {
+      kind: "sportsneurd", port: 8288,
+      status: { port: 8288, startedAtMillis: 0, runs: [], role: "worker" },
+    };
+    expect(findIdlePort([worker])).toBeNull();
+  });
+
   it("returns the lowest port of a SportsNeurd process with no running run", () => {
     const responders: Responder[] = [
       sportsneurd(8290, ["IDLE"]),

@@ -15,6 +15,7 @@ import {
   startOddsDownload,
 } from "@/lib/download-client";
 import type { FetchLike, RunType } from "@/lib/types";
+import type { WorkerLease } from "@/lib/worker-client";
 
 const RUN_TYPES: { value: RunType; label: string }[] = [
   { value: "SINGLE_TRAINING", label: "Single training" },
@@ -34,7 +35,7 @@ interface RunFormProps {
   baseUrl: string;
   metadataPort: number | null;
   sports: string[];
-  findTargetPort: () => number | null;
+  acquireTarget: () => Promise<WorkerLease | null>;
   fetchImpl?: FetchLike;
 }
 
@@ -44,7 +45,7 @@ type Loaded =
   | { key: string; fields: FieldMeta[]; years: number[]; tournamentYears: number[] }
   | { key: string; error: string };
 
-export function RunForm({ baseUrl, metadataPort, sports, findTargetPort, fetchImpl }: RunFormProps) {
+export function RunForm({ baseUrl, metadataPort, sports, acquireTarget, fetchImpl }: RunFormProps) {
   const [sport, setSport] = useState(sports[0] ?? "");
   const [runType, setRunType] = useState<RunType>("SINGLE_TRAINING");
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -56,6 +57,7 @@ export function RunForm({ baseUrl, metadataPort, sports, findTargetPort, fetchIm
   const [downloadYears, setDownloadYears] = useState<string[]>([]);
   const [downloadMessage, setDownloadMessage] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [releaseError, setReleaseError] = useState<string | null>(null);
   const isDownload = runType === "DOWNLOAD";
   const isOddsDownload = runType === "ODDS_DOWNLOAD";
   const usesTrainingFields = !isDownload && !isOddsDownload;
@@ -134,8 +136,24 @@ export function RunForm({ baseUrl, metadataPort, sports, findTargetPort, fetchIm
     return field ?? { name, alias: name, type: "string", required: false, default: null, choices: null };
   }
 
+  async function withTarget<T>(action: (lease: WorkerLease) => Promise<T>): Promise<T> {
+    const lease = await acquireTarget();
+    if (!lease) throw new Error(NO_IDLE_MESSAGE);
+    try {
+      await lease.renew();
+      return await action(lease);
+    } finally {
+      try {
+        await lease.release();
+      } catch (error) {
+        setReleaseError(`Could not release worker: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
+
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setReleaseError(null);
     if (isDownload) {
       await submitDownload();
       return;
@@ -152,24 +170,25 @@ export function RunForm({ baseUrl, metadataPort, sports, findTargetPort, fetchIm
       setResult(null);
       return;
     }
-    const port = findTargetPort();
-    if (port === null) {
-      setErrors([NO_IDLE_MESSAGE]);
-      setResult(null);
-      return;
-    }
     setErrors([]);
     setPending(true);
-    const outcome = await startRun({
-      baseUrl,
-      port,
-      sport,
-      runType: runType as Exclude<RunType, "DOWNLOAD" | "ODDS_DOWNLOAD">,
-      body: built.body,
-      fetchImpl,
-    });
-    setResult(outcome);
-    setPending(false);
+    try {
+      const outcome = await withTarget((lease) => startRun({
+        baseUrl,
+        port: lease.port,
+        sport,
+        runType: runType as Exclude<RunType, "DOWNLOAD" | "ODDS_DOWNLOAD">,
+        body: built.body,
+        leaseId: lease.leaseId,
+        fetchImpl,
+      }));
+      setResult(outcome);
+    } catch (error) {
+      setErrors([error instanceof Error ? error.message : String(error)]);
+      setResult(null);
+    } finally {
+      setPending(false);
+    }
   }
 
   async function submitDownload() {
@@ -178,45 +197,42 @@ export function RunForm({ baseUrl, metadataPort, sports, findTargetPort, fetchIm
       setDownloadMessage(null);
       return;
     }
-    const port = findTargetPort();
-    if (port === null) {
-      setDownloadError(NO_IDLE_MESSAGE);
-      setDownloadMessage(null);
-      return;
-    }
     setDownloadError(null);
+    setDownloadMessage(null);
     setPending(true);
-    const outcome = await startDownload(
-      baseUrl,
-      port,
-      sport,
-      downloadYears,
-      fetchImpl,
-    );
-    setPending(false);
-    if (outcome.ok) {
-      setDownloadMessage(`Download started (job ${outcome.jobId}).`);
-    } else {
-      setDownloadError(outcome.message);
-      setDownloadMessage(null);
+    try {
+      const outcome = await withTarget((lease) =>
+        startDownload(baseUrl, lease.port, sport, downloadYears, fetchImpl, lease.leaseId),
+      );
+      if (outcome.ok) {
+        setDownloadMessage(`Download started (job ${outcome.jobId}).`);
+      } else {
+        setDownloadError(outcome.message);
+      }
+    } catch (error) {
+      setDownloadError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPending(false);
     }
   }
 
   async function submitOddsDownload() {
     setDownloadError(null);
     setDownloadMessage(null);
-    const port = findTargetPort();
-    if (port === null) {
-      setDownloadError(NO_IDLE_MESSAGE);
-      return;
-    }
     setPending(true);
-    const outcome = await startOddsDownload(baseUrl, port, sport, fetchImpl);
-    setPending(false);
-    if (outcome.ok) {
-      setDownloadMessage(outcome.message);
-    } else {
-      setDownloadError(outcome.message);
+    try {
+      const outcome = await withTarget((lease) =>
+        startOddsDownload(baseUrl, lease.port, sport, fetchImpl, lease.leaseId),
+      );
+      if (outcome.ok) {
+        setDownloadMessage(outcome.message);
+      } else {
+        setDownloadError(outcome.message);
+      }
+    } catch (error) {
+      setDownloadError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPending(false);
     }
   }
 
@@ -398,11 +414,12 @@ export function RunForm({ baseUrl, metadataPort, sports, findTargetPort, fetchIm
           </fieldset>
         )}
 
-        {!fieldsReady && submitButton}
+        {(!fieldsReady || !displayed.some((field) => field.name === "years_to_evaluate")) && submitButton}
       </form>
 
       {(isDownload || isOddsDownload) && downloadError && <p role="alert">{downloadError}</p>}
       {(isDownload || isOddsDownload) && downloadMessage && <p>{downloadMessage}</p>}
+      {releaseError && <p role="alert">{releaseError}</p>}
 
       {errors.length > 0 && (
         <ul role="alert">

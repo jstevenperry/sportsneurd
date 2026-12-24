@@ -33,6 +33,9 @@ class AppSettings(BaseSettings):
     tournament_distance_factor: float = 0.0
     smooth_training_data: bool = False
     smooth_evaluation_data: bool = True
+    process_manager: bool = False
+    worker_idle_hours: float = Field(default=24, gt=0, allow_inf_nan=False)
+    worker_lease_seconds: float = Field(default=900, gt=0, allow_inf_nan=False)
 
     @field_validator("training_log_level", "access_log_level", mode="before")
     @classmethod

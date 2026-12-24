@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
+from time import monotonic as activity_clock
 
 from sportsneurd.application.training import (
     TrainingOutcome,
@@ -52,6 +53,7 @@ class BatchService:
         self._capacity = threading.BoundedSemaphore(max_workers + queue_capacity)
         self._active: dict[str, threading.Event] = {}
         self._futures: set[Future[None]] = set()
+        self._last_future_end = 0.0
         self._lock = threading.Lock()
         self._accepting = True
 
@@ -119,6 +121,11 @@ class BatchService:
     def _forget_future(self, future: Future[None]) -> None:
         with self._lock:
             self._futures.discard(future)
+            self._last_future_end = activity_clock()
+
+    def activity(self) -> tuple[bool, float]:
+        with self._lock:
+            return bool(self._futures), self._last_future_end
 
     def _run(
         self,

@@ -5,16 +5,19 @@ import contextlib
 import functools
 import logging
 import os
+import secrets
 import signal
+import socket
 import tempfile
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
-from fastapi import BackgroundTasks, FastAPI
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from sportsneurd.adapters.balldontlie import RequestThrottle, request_interval_from_env
@@ -51,9 +54,15 @@ from sportsneurd.application.odds_scheduler import (
     odds_run_times,
 )
 from sportsneurd.application.predictions import predictions_source
+from sportsneurd.application.process_manager import ProcessManager
 from sportsneurd.application.simulation_workers import build_simulation_dependencies
 from sportsneurd.application.tournament import TournamentService
 from sportsneurd.application.training import TrainingService
+from sportsneurd.application.worker_lifecycle import (
+    InvalidWorkerLease,
+    WorkerLifecycle,
+    read_log,
+)
 from sportsneurd.config import AppSettings
 from sportsneurd.domain.errors import ConflictError
 from sportsneurd.ports import NoFreePortError, bind_first_free_port
@@ -67,6 +76,85 @@ from sportsneurd.sports.registry import SportRegistry
 from sportsneurd.status import process_status
 
 logger = logging.getLogger(__name__)
+
+
+class LeaseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    leaseId: str = Field(min_length=1)
+
+
+class AcquireRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+_RUN_POST_PATHS = frozenset(
+    f"/{sport}/{path}"
+    for sport in ("ncaabb", "mlb", "nfl", "cfb", "nba")
+    for path in ("networks", "networks/batch", "simulations")
+) | {"/admin/downloads", "/admin/odds/downloads"}
+
+
+class WorkerActivityMiddleware:
+    def __init__(self, app: ASGIApp, *, lifecycle: WorkerLifecycle) -> None:
+        self.app = app
+        self.lifecycle = lifecycle
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope["path"]
+        root_path = scope.get("root_path", "").rstrip("/")
+        if root_path and path.startswith(root_path + "/"):
+            path = path[len(root_path) :]
+        if (
+            path in ("/status", "/status/logs")
+            or (path == "/status/shutdown" and scope["method"] == "POST")
+            or path.startswith("/_worker/")
+        ):
+            await self.app(scope, receive, send)
+            return
+        require_lease = (
+            scope["method"] == "POST" and path.rstrip("/") in _RUN_POST_PATHS
+        )
+        lease_headers = [
+            value.decode("latin-1")
+            for name, value in scope["headers"]
+            if name.lower() == b"x-worker-lease"
+        ]
+        lease = lease_headers[0] if len(lease_headers) == 1 else None
+        try:
+            accepted = self.lifecycle.begin_request(
+                require_lease=require_lease, lease=lease
+            )
+        except InvalidWorkerLease:
+            correlation_id = next(
+                (
+                    value.decode("latin-1")
+                    for name, value in scope["headers"]
+                    if name.lower() == b"x-correlation-id"
+                ),
+                None,
+            )
+            await JSONResponse(
+                status_code=409,
+                content={
+                    "code": "conflict",
+                    "message": "a valid worker lease is required",
+                    "details": [],
+                    "correlationId": correlation_id,
+                },
+            )(scope, receive, send)
+            return
+        if not accepted:
+            await JSONResponse(
+                status_code=503, content={"detail": "worker is shutting down"}
+            )(scope, receive, send)
+            return
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            self.lifecycle.end_request()
 
 
 class RequestSizeLimitMiddleware:
@@ -125,18 +213,51 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     _configure_training_logging(settings.training_log_level)
     _configure_access_logging(settings.access_log_level)
     settings.model_root.mkdir(parents=True, exist_ok=True)
+    worker_token = os.environ.get("SPORTSNEURD_WORKER_TOKEN")
+    lifecycle = (
+        WorkerLifecycle(
+            dependencies.status or process_status(),
+            settings.worker_idle_hours * 3600,
+            startup="SPORTSNEURD_WORKER_SOCKET_FD" in os.environ,
+            lease_seconds=settings.worker_lease_seconds,
+            extra_activity=getattr(dependencies.batch, "activity", None),
+        )
+        if worker_token
+        else None
+    )
+    manager = (
+        ProcessManager(settings) if settings.process_manager and not lifecycle else None
+    )
+
+    async def monitor() -> None:
+        while True:
+            await asyncio.sleep(0.5)
+            if manager:
+                await asyncio.to_thread(manager.reap)
+            if lifecycle and lifecycle.should_stop():
+                os.kill(os.getpid(), signal.SIGINT)
+                return
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         _verify_writable_directory(settings.model_root)
+        if manager is not None:
+            manager.start()
         scheduler_task = (
             asyncio.create_task(dependencies.daily_scheduler.run())
-            if dependencies.daily_scheduler is not None
+            if dependencies.daily_scheduler is not None and not lifecycle
             else None
         )
+        monitor_task = asyncio.create_task(monitor()) if lifecycle or manager else None
         try:
             yield
         finally:
+            if monitor_task is not None:
+                monitor_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await monitor_task
+            if manager is not None:
+                await asyncio.to_thread(manager.close)
             if scheduler_task is not None:
                 scheduler_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -154,15 +275,17 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
 
     app = FastAPI(title="Sportsneurd Python", version="0.1.0", lifespan=lifespan)
     app.add_middleware(
+        RequestSizeLimitMiddleware,
+        max_request_body_bytes=settings.max_request_body_bytes,
+    )
+    if lifecycle:
+        app.add_middleware(WorkerActivityMiddleware, lifecycle=lifecycle)
+    app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_allowed_origins,
         allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "X-Worker-Lease"],
         expose_headers=["X-Networks-Used"],
-    )
-    app.add_middleware(
-        RequestSizeLimitMiddleware,
-        max_request_body_bytes=settings.max_request_body_bytes,
     )
     install_error_handlers(app)
     app.include_router(create_ncaabb_router("NCAABB", dependencies, settings))
@@ -178,7 +301,114 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     @app.get("/status")
     def status() -> dict[str, object]:
         service = dependencies.status or process_status()
-        return service.snapshot().to_dict()
+        result = service.snapshot().to_dict()
+        if lifecycle:
+            result["role"] = "worker"
+        elif manager:
+            result["role"] = "manager"
+        return result
+
+    if manager is not None:
+
+        @app.post("/manager/workers/acquire")
+        def acquire_worker(request: AcquireRequest | None = None) -> dict[str, object]:
+            try:
+                port, lease = manager.acquire()
+                return {
+                    "port": port,
+                    "leaseId": lease,
+                    "leaseSeconds": settings.worker_lease_seconds,
+                }
+            except Exception as error:
+                logger.exception("worker acquisition failed")
+                raise HTTPException(503, "worker acquisition failed") from error
+
+        @app.post("/manager/workers/{port}/release")
+        def release_worker(port: int, request: LeaseRequest) -> dict[str, str]:
+            if not 1 <= port <= 65535:
+                raise HTTPException(422, "invalid port")
+            try:
+                released = manager.lease_action(port, request.leaseId, "release")
+            except RuntimeError as error:
+                raise HTTPException(503, "worker release failed") from error
+            if not released:
+                raise HTTPException(409, "unknown worker or lease")
+            return {"status": "released"}
+
+        @app.post("/manager/workers/{port}/renew")
+        def renew_worker(port: int, request: LeaseRequest) -> dict[str, str]:
+            if not 1 <= port <= 65535:
+                raise HTTPException(422, "invalid port")
+            try:
+                renewed = manager.lease_action(port, request.leaseId, "renew")
+            except RuntimeError as error:
+                raise HTTPException(503, "worker renewal failed") from error
+            if not renewed:
+                raise HTTPException(409, "unknown worker or lease")
+            return {"status": "renewed"}
+
+    if lifecycle is not None:
+        log_fd = int(os.environ["SPORTSNEURD_WORKER_LOG_FD"])
+
+        def authenticate(token: str | None) -> None:
+            if token is None or not secrets.compare_digest(
+                token.encode(), (worker_token or "").encode()
+            ):
+                raise HTTPException(403, "invalid worker token")
+
+        @app.get("/status/logs")
+        def worker_logs(offset: int = Query(default=0, ge=0)) -> dict[str, object]:
+            try:
+                text, next_offset = read_log(log_fd, offset)
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from error
+            return {"text": text, "offset": next_offset}
+
+        @app.post("/_worker/ready")
+        def worker_ready(
+            x_worker_token: str | None = Header(default=None),
+        ) -> dict[str, str]:
+            authenticate(x_worker_token)
+            try:
+                return {"leaseId": lifecycle.finish_startup()}
+            except ValueError as error:
+                raise HTTPException(409, str(error)) from error
+
+        @app.post("/_worker/acquire")
+        def worker_acquire(
+            x_worker_token: str | None = Header(default=None),
+        ) -> dict[str, str]:
+            authenticate(x_worker_token)
+            lease = lifecycle.acquire()
+            if lease is None:
+                raise HTTPException(409, "worker is busy")
+            return {"leaseId": lease}
+
+        @app.post("/_worker/release")
+        def worker_release(
+            request: LeaseRequest, x_worker_token: str | None = Header(default=None)
+        ) -> dict[str, str]:
+            authenticate(x_worker_token)
+            if not lifecycle.release(request.leaseId):
+                raise HTTPException(409, "unknown lease")
+            return {"status": "released"}
+
+        @app.post("/_worker/renew")
+        def worker_renew(
+            request: LeaseRequest, x_worker_token: str | None = Header(default=None)
+        ) -> dict[str, str]:
+            authenticate(x_worker_token)
+            if not lifecycle.renew(request.leaseId):
+                raise HTTPException(409, "unknown lease")
+            return {"status": "renewed"}
+
+        @app.post("/_worker/drain")
+        def worker_drain(
+            x_worker_token: str | None = Header(default=None),
+        ) -> dict[str, str]:
+            authenticate(x_worker_token)
+            lifecycle.drain()
+            return {"status": "draining"}
 
     @app.delete("/status/runs/{correlation_id}", status_code=204)
     def dismiss_run(correlation_id: str) -> None:
@@ -204,9 +434,15 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
 
     @app.post("/status/shutdown", status_code=202)
     def shutdown(background: BackgroundTasks) -> dict[str, str]:
-        service = dependencies.status or process_status()
-        if service.has_active_runs():
-            raise ConflictError("cannot shut down while runs are active")
+        if lifecycle is not None:
+            if not lifecycle.request_shutdown():
+                raise ConflictError(
+                    "cannot shut down while worker is reserved or active"
+                )
+        else:
+            service = dependencies.status or process_status()
+            if service.has_active_runs():
+                raise ConflictError("cannot shut down while runs are active")
         # Send SIGINT after the response is sent, so Uvicorn stops as it does on Ctrl+C.
         background.add_task(os.kill, os.getpid(), signal.SIGINT)
         return {"status": "shutting down"}
@@ -309,7 +545,7 @@ def create_application() -> FastAPI:
             jobs=daily_jobs,
             lock=SchedulerLock(settings.resource_root / LOCK_FILE_NAME),
         )
-        if daily_jobs
+        if daily_jobs and not os.environ.get("SPORTSNEURD_WORKER_TOKEN")
         else None
     )
     dependencies = ApplicationDependencies(
@@ -362,12 +598,16 @@ def _configure_access_logging(level: str) -> None:
 
 def run() -> None:
     settings = AppSettings()
-    try:
-        sock = bind_first_free_port(
-            settings.bind_host, settings.port_start, settings.port_end
-        )
-    except NoFreePortError as error:
-        raise SystemExit(f"startup failed: {error}") from error
+    inherited_socket = os.environ.get("SPORTSNEURD_WORKER_SOCKET_FD")
+    if inherited_socket is not None:
+        sock = socket.socket(fileno=int(inherited_socket))
+    else:
+        try:
+            sock = bind_first_free_port(
+                settings.bind_host, settings.port_start, settings.port_end
+            )
+        except NoFreePortError as error:
+            raise SystemExit(f"startup failed: {error}") from error
     bound_port = sock.getsockname()[1]
     process_status().bind_port(bound_port)
     # basicConfig normally runs later, in create_application; configure it first.
@@ -387,3 +627,7 @@ def _verify_writable_directory(path: Path) -> None:
         dir=path, prefix=".sportsneurd-ready-", delete=True
     ):
         pass
+
+
+if __name__ == "__main__":
+    run()

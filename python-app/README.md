@@ -10,6 +10,7 @@ Run all commands from `python-app/`. Python 3.12 and `uv` are required.
 
 - [Install and run](#install-and-run)
 - [Configuration](#configuration)
+- [Managed workers](#managed-workers)
 - [Concepts](#concepts)
   - [How a network is trained](#how-a-network-is-trained)
   - [Batch training](#batch-training)
@@ -53,6 +54,9 @@ Runtime paths and limits are set with `SPORTSNEURD_` environment variables (or a
 | `SPORTSNEURD_SMOOTH_TRAINING_DATA`, `SPORTSNEURD_SMOOTH_EVALUATION_DATA` | Enable smoothing independently for each dataset (both default `false`); the request fields `smoothTrainingData` and `smoothEvaluationData` override these defaults. |
 | `SPORTSNEURD_TRAINING_LOG_LEVEL` | `INFO` (default) or `DEBUG`; single-network runs always log a detailed summary at `INFO` (including early-stopped runs), and `DEBUG` adds progress at the training reporting intervals. |
 | `SPORTSNEURD_ACCESS_LOG_LEVEL` | `INFO` (default) suppresses routine HTTP access logs; `DEBUG` shows them. Endpoint warnings and errors are always enabled. |
+| `SPORTSNEURD_PROCESS_MANAGER` | Enable the opt-in worker manager (`false` by default). |
+| `SPORTSNEURD_WORKER_IDLE_HOURS` | Hours before an idle managed worker exits (default `24`; positive finite number). |
+| `SPORTSNEURD_WORKER_LEASE_SECONDS` | Inactive reservation timeout in seconds (default `900`; positive finite number). |
 
 **Saved networks.** Each saved network is two files under
 `Networks/<SPORT>` in the resource root (for example `Networks/NCAABB` or
@@ -66,6 +70,68 @@ Networks are discovered by scanning these JSON files. The SQLite database at
 `SPORTSNEURD_EVENT_DATABASE` stores management events only and holds no model
 information. Stale `Networks/descriptor-index.sqlite` files from earlier versions
 are unused and can be deleted.
+
+## Managed workers
+
+Start one persistent manager with `SPORTSNEURD_PROCESS_MANAGER=true uv run
+sportsneurd`. The normal server remains unchanged when this setting is absent.
+The manager runs the configured daily scheduler; managed workers never run it.
+An OS lock at `<resource-root>/.manager.lock` prevents another manager for the
+same resource root. Existing manually launched servers retain their behavior.
+Managed workers require POSIX (macOS/Linux), a writable resource root, and free
+ports in the configured range. The manager holds each listening socket while
+starting its worker, and acquisition returns an error if startup fails. When a
+worker cannot be contacted, acquisition waits up to three seconds for a
+confirmed process exit before reaping it and trying another worker; otherwise
+it returns 503 without killing or discarding the live worker. Retry if a
+worker's shutdown takes longer.
+
+The manager's `/status` contains `"role":"manager"`; workers report
+`"role":"worker"`. Clients use:
+
+1. `POST /manager/workers/acquire` →
+   `{"port":8288,"leaseId":"...","leaseSeconds":900}`.
+   The manager atomically reserves an idle worker or starts another.
+2. Send preparation and run requests to that worker. Every run-starting POST
+   must include the `X-Worker-Lease: <leaseId>` header; a missing, expired, or
+   incorrect lease returns 409. This applies to `/{sport}/networks`,
+   `/{sport}/networks/batch`, `/{sport}/simulations`, `/admin/downloads`, and
+   `/admin/odds/downloads`. Request bodies are unchanged. Metadata, status,
+   log reads, and cancellation do not require the header.
+   For preparation that may exceed `leaseSeconds`, call
+   `POST /manager/workers/{port}/renew` with `{"leaseId":"..."}` well before
+   expiry and periodically thereafter (for example, every 60 seconds with the
+   default timeout).
+3. `POST /manager/workers/{port}/release` with `{"leaseId":"..."}` when
+   the reservation is no longer needed. Invalid, expired, or already released
+   leases return 409. Never share a lease between independent clients.
+
+Abandoned reservations expire after the configured timeout. An in-flight worker
+HTTP request, queued batch, or active run prevents expiry, and the timeout is
+renewed after work ends. Status and log polling do not renew leases or reset the
+idle timer. There is an unavoidable tradeoff: a disconnected client and a client
+doing entirely local preparation are indistinguishable. Therefore local
+preparation lasting longer than the timeout **must** renew the lease. A client
+that loses a lease should stop preparation and reacquire; a stale client cannot
+start a new run. Leases are not general authentication for worker read or
+cancellation endpoints.
+
+`GET /status/logs?offset=0` on a worker returns `{"text":"...","offset":N}`.
+Pass the returned byte offset to retrieve the next UTF-8-safe chunk (up to 1 MiB
+of bytes); poll repeatedly until no new text is returned. Invalid UTF-8 is
+replaced. The worker's startup, stdout, stderr, and inherited child output share
+an unbounded temporary file, so storage usage grows with output. Logs are
+available only while the worker is alive, not after exit. Do not bind these
+unauthenticated status/log endpoints to an untrusted network.
+
+Idle shutdown starts after the last request, run, or reservation ends; polling
+does not extend it. `POST /status/shutdown` can also stop an idle managed worker;
+it returns 409 if the worker has a lease, request, queued job, or active run.
+Gracefully stopping the manager drains workers: new work is
+rejected while existing requests and runs finish, then each worker exits. If a
+worker cannot be contacted during shutdown, it retains its independent idle and
+lease timeouts. A crashed manager cannot reattach to old workers; they eventually
+exit on their own. Keep the manager running to continue scheduled jobs.
 
 ## Concepts
 

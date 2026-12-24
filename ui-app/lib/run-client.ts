@@ -26,6 +26,7 @@ interface StartRunInput {
   sport: string;
   runType: TrainingRunType;
   body: Record<string, unknown>;
+  leaseId?: string;
   fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
 }
 
@@ -41,6 +42,7 @@ export async function startRun({
   sport,
   runType,
   body,
+  leaseId,
   fetchImpl = fetch,
 }: StartRunInput): Promise<RunResult> {
   const route = ROUTES[runType];
@@ -50,7 +52,7 @@ export async function startRun({
   try {
     response = await fetchImpl(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(leaseId ? { "X-Worker-Lease": leaseId } : {}) },
       body: JSON.stringify(body),
     });
   } catch {
@@ -91,7 +93,9 @@ async function readError(response: Response): Promise<RunResult> {
     ok: false,
     status: response.status,
     code: typeof obj.code === "string" ? obj.code : null,
-    message: typeof obj.message === "string" ? obj.message : fallback,
+    message: typeof obj.message === "string"
+      ? obj.message
+      : typeof obj.detail === "string" ? obj.detail : fallback,
     correlationId:
       typeof obj.correlationId === "string" ? obj.correlationId : null,
     details: Array.isArray(obj.details)

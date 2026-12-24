@@ -1004,6 +1004,35 @@ button:disabled {
   width: 100%;
 }
 
+.process-log-tail {
+  display: block;
+  margin: 0.5rem 0;
+}
+
+.process-log-tail textarea {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.5rem;
+  color: var(--foreground);
+  background: var(--field-bg);
+  border: 1px solid var(--border);
+  font-family: monospace;
+  text-transform: none;
+}
+
+.process-logs {
+  max-height: 30rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-transform: none;
+}
+
+.process-log-tail + details summary {
+  cursor: pointer;
+}
+
 .prediction-table th,
 .prediction-table td {
   border-bottom: 1px solid #d4d4d8;

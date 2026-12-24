@@ -1,8 +1,9 @@
 import { fetchSchedule } from "@/lib/predictions-client";
 import { type PredictionSchedule } from "@/lib/predictions";
 import { parseRankingCsv, type ParsedRanking } from "@/lib/ranking-table";
-import { findFreeSportsneurdPort, type ScanOptions } from "@/lib/scanner";
+import { scanPorts, type ScanOptions } from "@/lib/scanner";
 import { startRun, type RunResult } from "@/lib/run-client";
+import { acquireWorker, type WorkerLease } from "@/lib/worker-client";
 
 // Run state lives outside React so a run keeps going, and keeps its result, when its view unmounts.
 export type RunPhase = "idle" | "loading" | "simulating" | "ready" | "error";
@@ -22,7 +23,7 @@ export interface RunState {
 }
 
 export interface PredictionApi {
-  findFreeSportsneurdPort: (scan: Omit<ScanOptions, "fetchImpl">, reserved: Set<number>) => Promise<number | null>;
+  acquireTarget: (scan: Omit<ScanOptions, "fetchImpl">, reserved: Set<number>) => Promise<WorkerLease | null>;
   fetchSchedule: typeof fetchSchedule;
   startRun: typeof startRun;
   parseRankingCsv: typeof parseRankingCsv;
@@ -44,7 +45,13 @@ const IDLE: RunState = {
   networksUsed: null,
   elapsedMillis: null,
 };
-const defaultApi: PredictionApi = { findFreeSportsneurdPort, fetchSchedule, startRun, parseRankingCsv };
+const defaultApi: PredictionApi = {
+  acquireTarget: async (scan, reserved) =>
+    acquireWorker(scan.baseUrl, await scanPorts(scan), reserved),
+  fetchSchedule,
+  startRun,
+  parseRankingCsv,
+};
 const states = new Map<string, RunState>();
 const listeners = new Set<() => void>();
 // Ports claimed by in-progress runs. A run's process only shows RUNNING on the server after its simulation starts, so this covers the gap.
@@ -90,13 +97,16 @@ export async function runPrediction(
     startedAt: Date.now(),
   });
   let port: number | null = null;
+  let lease: WorkerLease | null = null;
   try {
-    port = await api.findFreeSportsneurdPort(input.scan, reservedPorts);
+    lease = await api.acquireTarget(input.scan, reservedPorts);
+    port = lease?.port ?? null;
     if (port === null) {
       update(sport, { phase: "error", error: NO_FREE_PROCESS_MESSAGE });
       return;
     }
     update(sport, { port });
+    await lease?.renew();
     const loaded = await api.fetchSchedule({
       baseUrl: input.scan.baseUrl,
       port,
@@ -104,12 +114,14 @@ export async function runPrediction(
       lookbackDays: Number(input.lookbackInput),
     });
     update(sport, { schedule: loaded, phase: "simulating" });
+    await lease?.renew();
     const result: RunResult = await api.startRun({
       baseUrl: input.scan.baseUrl,
       port,
       sport,
       runType: "SIMULATION",
       body: { tournamentYear: loaded.tournamentYear },
+      leaseId: lease?.leaseId,
     });
     if (!result.ok) {
       update(sport, { phase: "error", error: result.message });
@@ -129,6 +141,14 @@ export async function runPrediction(
   } catch (caught) {
     update(sport, { phase: "error", error: caught instanceof Error ? caught.message : "Prediction failed." });
   } finally {
-    if (port !== null) reservedPorts.delete(port);
+    if (lease) {
+      try {
+        await lease.release();
+      } catch (caught) {
+        const message = caught instanceof Error ? caught.message : String(caught);
+        const previous = getRunState(sport).error;
+        update(sport, { error: `${previous ? `${previous} ` : ""}Could not release worker: ${message}` });
+      }
+    }
   }
 }

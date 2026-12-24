@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ProcessList } from "@/components/ProcessList";
 import { RunTable } from "@/components/RunTable";
 import { RunForm } from "@/components/RunForm";
@@ -52,6 +52,35 @@ describe("ProcessList", () => {
     fireEvent.click(screen.getByRole("button", { name: /8300/ }));
 
     expect(onSelect).toHaveBeenCalledWith(8300);
+  });
+
+  it.each([
+    ["SINGLE_TRAINING", "Training"],
+    ["BATCH_TRAINING", "Training"],
+    ["SIMULATION", "Simulation"],
+    ["DOWNLOAD", "Data download"],
+    ["ODDS_DOWNLOAD", "Odds download"],
+  ] as const)("describes an active worker running %s", (runType, description) => {
+    const worker: Responder = {
+      kind: "sportsneurd",
+      port: 8288,
+      status: { port: 8288, startedAtMillis: 0, role: "worker", runs: [run({ runType, sport: "nfl" })] },
+    };
+    render(<ProcessList responders={[worker]} selectedPort={null} onSelect={() => {}} />);
+
+    const button = screen.getByRole("button", { name: /8288/ });
+    expect(button.textContent).toContain(description);
+    expect(button.textContent).toContain("NFL");
+    expect(button.textContent).not.toContain("SportsNeurd");
+  });
+
+  it("shows a worker as idle when its runs have finished", () => {
+    const worker: Responder = {
+      kind: "sportsneurd", port: 8288,
+      status: { port: 8288, startedAtMillis: 0, role: "worker", runs: [run({ state: "IDLE" })] },
+    };
+    render(<ProcessList responders={[worker]} selectedPort={null} onSelect={() => {}} />);
+    expect(screen.getByRole("button", { name: /8288.*idle/i })).toBeTruthy();
   });
 });
 
@@ -231,6 +260,14 @@ const fields = [
     default: "MIN_MAX",
     choices: ["MIN_MAX", "NONE"],
   },
+  {
+    name: "tournament_year",
+    alias: "tournamentYear",
+    type: "integer",
+    required: true,
+    default: null,
+    choices: null,
+  },
 ];
 
 function fakeBackend(startResponse: () => Response) {
@@ -262,7 +299,10 @@ function renderForm(
       baseUrl="http://localhost"
       metadataPort={8287}
       sports={["mlb"]}
-      findTargetPort={findTargetPort}
+      acquireTarget={async () => {
+        const port = findTargetPort();
+        return port === null ? null : { port, renew: async () => {}, release: async () => {} };
+      }}
       fetchImpl={fetchImpl}
     />,
   );
@@ -275,6 +315,89 @@ function postCalls(fetchImpl: ReturnType<typeof fakeBackend>) {
 }
 
 describe("RunForm", () => {
+  it.each([
+    ["SINGLE_TRAINING", "mlb/networks", 200],
+    ["BATCH_TRAINING", "mlb/networks/batch", 202],
+    ["SIMULATION", "mlb/simulations", 200],
+    ["DOWNLOAD", "admin/downloads?sport=mlb&season=ALL", 202],
+  ])("starts %s on an acquired worker", async (type, route, status) => {
+    const fetchImpl = fakeBackend(() => new Response(JSON.stringify({ jobId: "job-1" }), { status }));
+    const release = vi.fn(async () => {});
+    render(
+      <RunForm baseUrl="http://localhost" metadataPort={8287} sports={["mlb"]}
+        acquireTarget={async () => ({ port: 8295, leaseId: "lease-1", renew: async () => {}, release })} fetchImpl={fetchImpl} />,
+    );
+    await screen.findByRole("group", { name: /yearsToTrainNetwork/ });
+    fireEvent.change(screen.getByLabelText("Run type"), { target: { value: type } });
+    if (type === "SINGLE_TRAINING" || type === "BATCH_TRAINING") {
+      fireEvent.click(within(screen.getByRole("group", { name: /yearsToTrainNetwork/ })).getByLabelText("2019"));
+    } else if (type === "SIMULATION") {
+      fireEvent.change(screen.getByLabelText(/tournamentYear/), { target: { value: "2024" } });
+    } else if (type === "DOWNLOAD") {
+      fireEvent.click(within(screen.getByRole("group", { name: /Seasons/ })).getByLabelText("ALL"));
+    }
+    fireEvent.click(screen.getByRole("button", { name: /start run/i }));
+
+    await waitFor(() => expect(release).toHaveBeenCalledOnce());
+    const request = postCalls(fetchImpl).find(([url]) => url === `http://localhost:8295/${route}`);
+    expect(request).toBeDefined();
+    expect(request?.[1]?.headers).toHaveProperty("X-Worker-Lease", "lease-1");
+    if (type === "SIMULATION") expect(JSON.parse(String(request?.[1]?.body))).toEqual({ tournamentYear: 2024 });
+    if (type === "DOWNLOAD") expect(await screen.findByText("Download started (job job-1).")).toBeTruthy();
+  });
+
+  it("starts an odds download on an acquired worker and releases it", async () => {
+    const fetchImpl = fakeBackend(() => new Response(JSON.stringify({ message: "Saved odds." }), { status: 200 }));
+    const release = vi.fn(async () => {});
+    const acquireTarget = vi.fn(async () => ({ port: 8295, leaseId: "lease-1", renew: async () => {}, release }));
+    render(
+      <RunForm baseUrl="http://localhost" metadataPort={8287} sports={["mlb"]}
+        acquireTarget={acquireTarget} fetchImpl={fetchImpl} />,
+    );
+    fireEvent.change(screen.getByLabelText("Run type"), { target: { value: "ODDS_DOWNLOAD" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start run" }));
+
+    expect(await screen.findByText("Saved odds.")).toBeTruthy();
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "http://localhost:8295/admin/odds/downloads?sport=mlb",
+      { method: "POST", headers: { "X-Worker-Lease": "lease-1" } },
+    );
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the run result and reports a failed worker release", async () => {
+    const fetchImpl = fakeBackend(() => new Response(JSON.stringify({ message: "Saved odds." }), { status: 200 }));
+    render(
+      <RunForm baseUrl="http://localhost" metadataPort={8287} sports={["mlb"]}
+        acquireTarget={async () => ({ port: 8295, renew: async () => {}, release: async () => { throw new Error("manager unavailable"); } })}
+        fetchImpl={fetchImpl} />,
+    );
+    fireEvent.change(screen.getByLabelText("Run type"), { target: { value: "ODDS_DOWNLOAD" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start run" }));
+
+    expect(await screen.findByText("Saved odds.")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("manager unavailable");
+  });
+
+  it("does not start a run after losing its worker lease", async () => {
+    const fetchImpl = fakeBackend(() => new Response("{}", { status: 200 }));
+    const release = vi.fn(async () => {});
+    render(
+      <RunForm baseUrl="http://localhost" metadataPort={8287} sports={["mlb"]}
+        acquireTarget={async () => ({
+          port: 8295, leaseId: "lease-1", release,
+          renew: async () => { throw new Error("lease expired"); },
+        })}
+        fetchImpl={fetchImpl} />,
+    );
+    fireEvent.change(screen.getByLabelText("Run type"), { target: { value: "ODDS_DOWNLOAD" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start run" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("lease expired");
+    expect(postCalls(fetchImpl)).toHaveLength(0);
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   it("labels the season download and offers an odds download with a sport selector only", async () => {
     renderForm(fakeBackend(() => new Response("", { status: 200 })));
     const runType = screen.getByLabelText("Run type");

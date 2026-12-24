@@ -5,18 +5,20 @@ import Image from "next/image";
 import { AnalyticsView, type AnalyticsCache } from "@/components/AnalyticsView";
 import { PredictionsView } from "@/components/PredictionsView";
 import { ProcessList } from "@/components/ProcessList";
+import { ProcessLogs } from "@/components/ProcessLogs";
 import { RunForm } from "@/components/RunForm";
 import { RunTable } from "@/components/RunTable";
 import { config } from "@/lib/config";
 import { pickSportsneurdPort } from "@/lib/analytics-client";
-import { findIdlePort } from "@/lib/idle-port";
 import { scanPorts, startPolling } from "@/lib/scanner";
 import { requestShutdown } from "@/lib/shutdown-client";
 import { formatStartedAt } from "@/lib/status-client";
 import type { Responder } from "@/lib/types";
+import { acquireWorker } from "@/lib/worker-client";
 
 export default function Home() {
   const [responders, setResponders] = useState<Responder[]>([]);
+  const [reservedPorts] = useState(() => new Set<number>());
   const [selectedPort, setSelectedPort] = useState<number | null>(null);
   const [shutdownMessage, setShutdownMessage] = useState<string | null>(null);
   const [selectedSport, setSelectedSport] = useState<string | null>(null);
@@ -149,7 +151,7 @@ export default function Home() {
               baseUrl={config.baseUrl}
               metadataPort={pickSportsneurdPort(responders)}
               sports={config.sports}
-              findTargetPort={() => findIdlePort(responders)}
+              acquireTarget={() => acquireWorker(config.baseUrl, responders, reservedPorts)}
             />
           )}
 
@@ -199,6 +201,13 @@ export default function Home() {
                 baseUrl={config.baseUrl}
                 port={selected.port}
               />
+              {selected.status.role === "worker" && (
+                <ProcessLogs
+                  key={`${selected.port}/${selected.status.startedAtMillis}`}
+                  baseUrl={config.baseUrl}
+                  port={selected.port}
+                />
+              )}
             </section>
           )}
         </div>

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startPolling } from "@/lib/scanner";
 
@@ -15,7 +15,8 @@ vi.mock("next/image", () => ({
 }));
 
 vi.mock("@/components/ProcessList", () => ({
-  ProcessList: () => <div>Process list</div>,
+  ProcessList: ({ onSelect }: { onSelect: (port: number) => void }) =>
+    <button onClick={() => onSelect(8290)}>Process list</button>,
 }));
 
 vi.mock("@/components/RunForm", () => ({
@@ -54,6 +55,18 @@ describe("Home header", () => {
 });
 
 describe("Home sidebar", () => {
+  it("shows a managed worker's logs in its process view", async () => {
+    vi.mocked(startPolling).mockImplementation(({ onResults }) => {
+      onResults([{ kind: "sportsneurd", port: 8290, status: { port: 8290, startedAtMillis: 0, runs: [], role: "worker" } }]);
+      return () => {};
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ text: "worker startup", offset: 14 }), { status: 200 })));
+    render(<Home />);
+    fireEvent.click(screen.getByText("Process list"));
+
+    await waitFor(() => expect((screen.getByRole("textbox", { name: /log tail/i }) as HTMLTextAreaElement).value).toBe("worker startup"));
+  });
+
   it("places START RUN below Analytics", () => {
     render(<Home />);
 

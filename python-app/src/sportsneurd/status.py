@@ -146,6 +146,7 @@ class StatusService:
         self._port = port
         self._started_at_millis = _now_millis()
         self._runs: dict[str, _RunRecord] = {}
+        self._last_run_end = time.monotonic()
 
     def bind_port(self, port: int) -> None:
         with self._lock:
@@ -210,6 +211,7 @@ class StatusService:
             run.ended_at_millis = _now_millis()
             run.outcome = outcome
             run.progress = None
+            self._last_run_end = time.monotonic()
 
     def snapshot(self) -> StatusSnapshot:
         with self._lock:
@@ -222,6 +224,13 @@ class StatusService:
     def has_active_runs(self) -> bool:
         with self._lock:
             return any(run.ended_at_millis is None for run in self._runs.values())
+
+    def activity(self) -> tuple[bool, float]:
+        with self._lock:
+            return (
+                any(run.ended_at_millis is None for run in self._runs.values()),
+                self._last_run_end,
+            )
 
 
 _process_status_lock = threading.Lock()
