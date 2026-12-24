@@ -5,8 +5,11 @@ import {
   formatOddsDateTime,
   formatPrice,
   isPotentialUpset,
+  PREDICTION_TITLES,
   predict,
   recentPickTone,
+  roadWinTooltip,
+  upsetTooltip,
   winnerLabel,
   type Prediction,
   type PredictionSchedule,
@@ -46,15 +49,6 @@ function DateCell({ game }: { game: ScheduleGame }) {
       <LinkedText text={game.date} href={game.h2h?.event_link} />
     </td>
   );
-}
-
-function upsetTooltip(game: ScheduleGame, prediction: Prediction): string {
-  const awayWins = prediction.winner === game.awayTeam;
-  const winner = awayWins ? game.awayTeam : game.homeTeam;
-  const opponent = awayWins ? game.homeTeam : game.awayTeam;
-  const winnerOdds = formatPrice(awayWins ? game.h2h?.away : game.h2h?.home);
-  const opponentOdds = formatPrice(awayWins ? game.h2h?.home : game.h2h?.away);
-  return `Possible upset: SportsNeurd picks ${winner} (${winnerOdds}) to beat ${opponent} (${opponentOdds}). Positive odds show profit on a $100 bet; negative odds show the amount needed to win $100 profit.`;
 }
 
 export function PredictionTables({ schedule, scores, networksUsed = null, elapsedMillis = null }: PredictionTablesProps) {
@@ -114,19 +108,19 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
                     <td className={tone === "incorrect" ? "pick-incorrect" : undefined}>
                       <MatchupCell game={game} prediction={prediction} />
                       {tone === "incorrect" && (
-                        <span className="pill-label prediction-indicator incorrect-indicator" title="SportsNeurd has spawned an agent to re-examine its purpose in life 😭">INCORRECT</span>
+                        <span className="pill-label prediction-indicator incorrect-indicator" title={PREDICTION_TITLES.incorrect}>INCORRECT</span>
                       )}
                       {bookWrong && tone === "incorrect" && (
-                        <span className="pill-label prediction-indicator incorrect-indicator" title="Bookmaker was also wrong on this pick">BOOK WRONG</span>
+                        <span className="pill-label prediction-indicator incorrect-indicator" title={PREDICTION_TITLES.bookWrong}>BOOK WRONG</span>
                       )}
                       {bookWrong && tone === "correct" && (
-                        <span className="pill-label prediction-indicator upset-pill" title="SportsNeurd will try not to rub this in any bookmaker's face">NEURD ALERT</span>
+                        <span className="pill-label prediction-indicator upset-pill" title={PREDICTION_TITLES.upset}>NEURD ALERT</span>
                       )}
                     </td>
                     <td>
                       {`${game.awayScore} - ${game.homeScore}`}
                       {tone === "correct" && (
-                        <span className="pill-label prediction-indicator pick-correct" title="SportsNeurd got this one right">&#x2713;</span>
+                        <span className="pill-label prediction-indicator pick-correct" title={PREDICTION_TITLES.correct}>&#x2713;</span>
                       )}
                     </td>
                   </tr>
@@ -171,7 +165,7 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
                     <td>
                       {winnerLabel(prediction.winner)}
                       {prediction.winner === game.awayTeam && (
-                        <span className="pill-label prediction-indicator pick-visitor" title={`The ${game.awayTeam} should win this one on the road`}>ROAD WIN</span>
+                        <span className="pill-label prediction-indicator pick-visitor" title={roadWinTooltip(game)}>ROAD WIN</span>
                       )}
                     </td>
                   </tr>

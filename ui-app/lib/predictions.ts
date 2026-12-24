@@ -2,6 +2,13 @@ import type { RankingRow } from "@/lib/ranking-table";
 
 export const TIE = "TIE";
 
+export const PREDICTION_TITLES = {
+  incorrect: "SportsNeurd has spawned an agent to re-examine its purpose in life 😭",
+  bookWrong: "Bookmaker was also wrong on this pick",
+  upset: "SportsNeurd will try not to rub this in any bookmaker's face",
+  correct: "SportsNeurd got this one right",
+} as const;
+
 export interface ScheduleGame {
   id: number;
   date: string;
@@ -34,6 +41,19 @@ export function isPotentialUpset(game: ScheduleGame, prediction: Prediction): bo
   if (prediction.winner === game.awayTeam) return (game.h2h?.away ?? 0) > 0;
   if (prediction.winner === game.homeTeam) return (game.h2h?.home ?? 0) > 0;
   return false;
+}
+
+export function upsetTooltip(game: ScheduleGame, prediction: Prediction): string {
+  const awayWins = prediction.winner === game.awayTeam;
+  const winner = awayWins ? game.awayTeam : game.homeTeam;
+  const opponent = awayWins ? game.homeTeam : game.awayTeam;
+  const winnerOdds = formatPrice(awayWins ? game.h2h?.away : game.h2h?.home);
+  const opponentOdds = formatPrice(awayWins ? game.h2h?.home : game.h2h?.away);
+  return `Possible upset: SportsNeurd picks ${winner} (${winnerOdds}) to beat ${opponent} (${opponentOdds}). Positive odds show profit on a $100 bet; negative odds show the amount needed to win $100 profit.`;
+}
+
+export function roadWinTooltip(game: ScheduleGame): string {
+  return `The ${game.awayTeam} should win this one on the road`;
 }
 
 // Matchup text with each team's h2h price and network score in parentheses, as (h2h,score).
@@ -200,31 +220,44 @@ export function buildResultsHtml({ sport, schedule, scores, generatedAt = new Da
         const pickTone = recentPickTone(game, scores);
         const rowStyle = pickTone === "incorrect" ? TONE_STYLES.incorrect : "";
         const prediction = predict(game, scores);
+        const bookWrong = bookmakerPickedWrong(game);
+        const flags = [
+          pickTone === "incorrect" ? pill("INCORRECT", INCORRECT_PILL_STYLE, PREDICTION_TITLES.incorrect) : "",
+          bookWrong && pickTone === "incorrect" ? pill("BOOK WRONG", INCORRECT_PILL_STYLE, PREDICTION_TITLES.bookWrong) : "",
+          bookWrong && pickTone === "correct" ? pill("NEURD ALERT", TONE_STYLES.correct, PREDICTION_TITLES.upset) : "",
+        ].join("");
+        const finalScore = `${game.awayScore} - ${game.homeScore}`;
+        const check = pickTone === "correct" ? pill("", TONE_STYLES.correct, PREDICTION_TITLES.correct, CHECKMARK_SVG) : "";
         return [
           { text: game.date, style: rowStyle, html: linkHtml(game.date, game.h2h?.event_link) },
-          { text: matchupWithH2h(game, prediction), style: rowStyle, html: matchupHtml(game, prediction) },
-          { text: `${game.awayScore} - ${game.homeScore}`, style: TONE_STYLES[pickTone] },
+          { text: matchupWithH2h(game, prediction), style: rowStyle, html: matchupHtml(game, prediction) + flags },
+          { text: finalScore, style: TONE_STYLES[pickTone], html: escapeHtml(finalScore) + check },
         ];
       }),
     ),
     block("heading", ' {"level":3}', '<h3 class="wp-block-heading">Upcoming Predictions</h3>'),
     table(
       [
-        [{ text: "" }, { text: "" }, { text: "", html: `${pill("ROAD WIN", TONE_STYLES.visitor)} ${pill("UPSET", TONE_STYLES.correct)}` }],
         [{ text: "Date" }, { text: "Matchup", html: matchupHeaderHtml }, { text: "Predicted Winner" }],
       ],
       schedule.upcoming.map((game) => {
         const prediction = predict(game, scores);
-        const upset = isPotentialUpset(game, prediction) ? TONE_STYLES.correct : "";
+        const isUpset = isPotentialUpset(game, prediction);
+        const upset = isUpset ? TONE_STYLES.correct : "";
+        const upsetFlag = isUpset ? pill("NEURD ALERT", TONE_STYLES.correct, upsetTooltip(game, prediction)) : "";
+        const roadWin = prediction.winner === game.awayTeam
+          ? pill("ROAD WIN", TONE_STYLES.visitor, roadWinTooltip(game))
+          : "";
         return [
           { text: game.date, style: upset, html: linkHtml(game.date, game.h2h?.event_link) },
-          { text: matchupWithH2h(game, prediction), style: upset, html: matchupHtml(game, prediction) },
-          { text: winnerLabel(prediction.winner), style: TONE_STYLES[upcomingPickTone(game, scores)] },
+          { text: matchupWithH2h(game, prediction), style: upset, html: matchupHtml(game, prediction) + upsetFlag },
+          { text: winnerLabel(prediction.winner), style: TONE_STYLES[upcomingPickTone(game, scores)], html: escapeHtml(winnerLabel(prediction.winner)) + roadWin },
         ];
       }),
     ),
   ];
-  return `${blocks.join("\n\n")}\n`;
+  // Keep the WordPress fragment readable even when its file encoding is not detected.
+  return `${blocks.join("\n\n")}\n`.replace(/[^\x00-\x7f]/gu, (character) => `&#${character.codePointAt(0)};`);
 }
 
 // Inline equivalents of the .pick-* classes in app/globals.css, because WordPress does not load that stylesheet.
@@ -234,6 +267,8 @@ const TONE_STYLES: Record<PickTone, string> = {
   visitor: "background-color:#bfdbfe;color:#1e3a8a",
   none: "",
 };
+const INCORRECT_PILL_STYLE = "background-color:#b91c1c;color:#fff";
+const CHECKMARK_SVG = '<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Correct pick" width="12" height="12" viewBox="0 0 16 16" style="vertical-align:middle"><path d="M3 8l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 const CELL_STYLE = "border-bottom:1px solid #d4d4d8;padding:0.25rem 0.75rem;text-align:left";
 
@@ -245,8 +280,9 @@ const HEADER_STYLE = "background-color:#6b7280;color:#fff";
 // Matches the view's section-note text next to the Matchup header.
 const matchupHeaderHtml = `Matchup <span style="font-size:0.65rem;font-weight:normal;text-transform:none;white-space:nowrap">AWAY (H2H,NETWORK SCORE) AT HOME (H2H,NETWORK SCORE)</span>`;
 
-function pill(label: string, tone: string): string {
-  return `<span style="display:inline-block;white-space:nowrap;padding:0.1rem 0.6rem;border-radius:999px;font-size:0.7rem;text-transform:uppercase;${tone}">${label}</span>`;
+function pill(label: string, tone: string, title?: string, contentHtml?: string): string {
+  const titleAttribute = title ? ` title="${escapeHtml(title)}"` : "";
+  return ` <span${titleAttribute} style="display:inline-block;white-space:nowrap;margin-left:0.4rem;padding:0.1rem 0.6rem;border-radius:999px;font-size:0.7rem;text-transform:uppercase;${tone}">${contentHtml ?? escapeHtml(label)}</span>`;
 }
 
 // Same text as matchupWithH2h, with each price linked when the odds provide its link.
