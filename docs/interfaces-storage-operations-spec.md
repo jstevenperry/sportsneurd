@@ -177,6 +177,13 @@ or management-event statistics routes. Run lifecycle is available through
 | `GET /health/ready` | None | `200` when the model directory is writable; `503` otherwise |
 | `POST /status/shutdown` | None | `202` or `409` while an active run is present |
 
+Odds downloads request the DraftKings `h2h` and `spreads` markets. Each
+prediction schedule game includes `h2h` moneyline prices and `spreads` points
+for the home and away teams, with available outcome links. Each market uses the
+newest saved snapshot that contains it; a missing market is `null`. The
+predictions tables and HTML export show moneyline, spread, and network score
+for each team. A missing moneyline or spread is displayed as `--`.
+
 ### 1.7 Error mapping
 
 At minimum, map:

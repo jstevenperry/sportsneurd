@@ -32,13 +32,14 @@ function LinkedText({ text, href }: { text: string; href?: string }) {
   );
 }
 
-// Same text as matchupWithH2h, with each price linked when the odds provide its link.
+// Same text as matchupWithH2h, with each market linked when its link is available.
 function MatchupCell({ game, prediction }: { game: ScheduleGame; prediction: Prediction }) {
   const h2h = game.h2h;
+  const spreads = game.spreads;
   return (
     <>
-      {game.awayTeam} (<LinkedText text={formatPrice(h2h?.away)} href={h2h?.away_link} />,{prediction.awayScore ?? "-"}) at{" "}
-      {game.homeTeam} (<LinkedText text={formatPrice(h2h?.home)} href={h2h?.home_link} />,{prediction.homeScore ?? "-"})
+      {game.awayTeam} (<LinkedText text={formatPrice(h2h?.away)} href={h2h?.away_link} />,<LinkedText text={formatPrice(spreads?.away)} href={spreads?.away_link} />,{prediction.awayScore ?? "-"}) at{" "}
+      {game.homeTeam} (<LinkedText text={formatPrice(h2h?.home)} href={h2h?.home_link} />,<LinkedText text={formatPrice(spreads?.home)} href={spreads?.home_link} />,{prediction.homeScore ?? "-"})
     </>
   );
 }
@@ -93,7 +94,7 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
             <thead>
               <tr>
                 <th>Date</th>
-                <th>Matchup <span className="section-note">AWAY (H2H,NETWORK SCORE) AT HOME (H2H,NETWORK SCORE)</span></th>
+                <th>Matchup <span className="section-note">AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)</span></th>
                 <th>Final Score</th>
               </tr>
             </thead>
@@ -140,7 +141,7 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
             <tr>
               <th>Date</th>
               <th>
-                Matchup <span className="section-note">AWAY (H2H,NETWORK SCORE) AT HOME (H2H,NETWORK SCORE)</span>
+                Matchup <span className="section-note">AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)</span>
               </th>
               <th>Predicted Winner</th>
             </tr>

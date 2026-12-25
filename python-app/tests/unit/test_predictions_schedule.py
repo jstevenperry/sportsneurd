@@ -5,7 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from sportsneurd.application.predictions import load_h2h, load_schedule
+from sportsneurd.application.predictions import (
+    load_h2h,
+    load_schedule,
+    predictions_source,
+)
 from sportsneurd.domain.errors import ValidationError
 
 
@@ -204,6 +208,63 @@ def test_bookmaker_and_outcome_links_are_kept_when_present(data_root: Path) -> N
         "event_link": "https://sportsbook.example/event",
         "home_link": "https://sportsbook.example/bos",
     }
+
+
+def test_schedule_loads_newest_available_spreads_independently_of_h2h(
+    data_root: Path,
+) -> None:
+    _season_2026(data_root)
+    recent = _odds_event(
+        "2026-10-25T23:00:00Z", "Boston Celtics", "Miami Heat", -124, 104
+    )
+    recent["bookmakers"][0]["markets"].append(
+        {
+            "key": "spreads",
+            "outcomes": [
+                {"name": "Miami Heat", "point": 5.5, "link": "https://book/miami"},
+                {"name": "Boston Celtics", "point": -5.5, "link": "https://book/boston"},
+            ],
+        }
+    )
+    upcoming = _odds_event(
+        "2026-11-01T23:00:00Z", "Boston Celtics", "Chicago Bulls", -130, 110
+    )
+    upcoming["bookmakers"][0]["markets"] = [
+        {
+            "key": "spreads",
+            "outcomes": [
+                {"name": "Chicago Bulls", "point": 0.0},
+                {"name": "Boston Celtics", "point": 0.0},
+            ],
+        }
+    ]
+    _write_odds(data_root, "20261025_001", [recent, upcoming])
+    _write_odds(
+        data_root,
+        "20261026_002",
+        [
+            _odds_event(
+                "2026-10-25T23:00:00Z", "Boston Celtics", "Miami Heat", -150, 130
+            )
+        ],
+    )
+
+    schedule = predictions_source(
+        lambda sport: str(data_root), {}, today=lambda: date(2026, 10, 28)
+    )("NBA", 7)
+    recent_row = next(row for row in schedule["recent"] if row["id"] == 2)
+    upcoming_row = next(row for row in schedule["upcoming"] if row["id"] == 3)
+
+    assert recent_row["h2h"] == {"home": -150, "away": 130}
+    assert recent_row["spreads"] == {
+        "home": -5.5,
+        "away": 5.5,
+        "home_link": "https://book/boston",
+        "away_link": "https://book/miami",
+    }
+    assert upcoming_row["h2h"] is None
+    assert upcoming_row["spreads"] == {"home": 0.0, "away": 0.0}
+    assert schedule["recent"][0]["spreads"] is None
 
 
 def test_utc_game_timestamp_matches_odds_on_the_eastern_date(data_root: Path) -> None:

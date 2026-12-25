@@ -82,7 +82,7 @@ describe("PredictionTables", () => {
     ];
     render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={new Map()} />);
 
-    const legend = screen.getByText("AWAY (H2H,NETWORK SCORE) AT HOME (H2H,NETWORK SCORE)");
+    const legend = screen.getByText("AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)");
     expect(legend.closest("th")?.textContent).toContain("Matchup");
     expect(screen.getByRole("columnheader", { name: "Predicted Winner" })).not.toBeNull();
     expect(legend.classList.contains("section-note")).toBe(true);
@@ -190,9 +190,29 @@ describe("PredictionTables", () => {
     ];
     render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={new Map()} />);
 
-    expect(screen.getByText("AWAY (H2H,NETWORK SCORE) AT HOME (H2H,NETWORK SCORE)")).toBeTruthy();
+    expect(screen.getByText("AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)")).toBeTruthy();
     expect(screen.getByText(/Beta \(\+130,/)).toBeTruthy();
     expect(screen.getByText(/at Alpha \(-150,/)).toBeTruthy();
+  });
+
+  it("shows linked spreads in both tables and keeps zero and missing spreads visible", () => {
+    const recent = [
+      { id: 11, date: "2026-10-22", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 100, awayScore: 90,
+        h2h: { home: -150, away: 130 },
+        spreads: { home: -5.5, away: 5.5, home_link: "https://book/alpha", away_link: "https://book/beta" } },
+    ];
+    const upcoming = [
+      { id: 12, date: "2026-10-30", homeTeam: "Gamma", awayTeam: "Delta", homeScore: null, awayScore: null,
+        spreads: { home: 0, away: 0 } },
+      { id: 13, date: "2026-10-31", homeTeam: "Epsilon", awayTeam: "Zeta", homeScore: null, awayScore: null },
+    ];
+    render(<PredictionTables schedule={{ ...schedule, recent, upcoming }} scores={new Map()} />);
+    fireEvent.click(screen.getByText(/Recent games/));
+
+    expect(screen.getByRole("link", { name: "+5.5" }).getAttribute("href")).toBe("https://book/beta");
+    expect(screen.getByRole("link", { name: "-5.5" }).getAttribute("href")).toBe("https://book/alpha");
+    expect(screen.getByText("2026-10-30").closest("tr")?.textContent).toContain("Delta (--,0,-) at Gamma (--,0,-)");
+    expect(screen.getByText("2026-10-31").closest("tr")?.textContent).toContain("Zeta (--,--,-) at Epsilon (--,--,-)");
   });
 
   it("shows -- next to each team in the recent matchup when no h2h prices exist", () => {

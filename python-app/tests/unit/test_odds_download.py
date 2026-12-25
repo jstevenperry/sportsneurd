@@ -123,7 +123,7 @@ def _market_level_body(last_update: str) -> bytes:
     ).encode()
 
 
-def test_downloads_sports_file_and_odds_with_draftkings_h2h_american(
+def test_downloads_sports_file_and_odds_with_draftkings_markets_american(
     tmp_path: Path,
 ) -> None:
     api = FakeApi()
@@ -138,7 +138,7 @@ def test_downloads_sports_file_and_odds_with_draftkings_h2h_american(
     assert params == {
         "apiKey": API_KEY,
         "regions": "us",
-        "markets": "h2h",
+        "markets": "h2h,spreads",
         "bookmakers": "draftkings",
         "oddsFormat": "american",
         "dateFormat": "iso",
@@ -217,6 +217,20 @@ def test_last_update_not_newer_than_latest_file_writes_nothing(tmp_path: Path) -
 
     assert _odds_path(tmp_path).read_bytes() == existing
     assert not _odds_path(tmp_path, sequence=2).exists()
+
+
+def test_equal_timestamp_saves_newly_available_spreads(tmp_path: Path) -> None:
+    existing = json.loads(_market_level_body("2026-12-22T15:00:00Z"))
+    incoming = json.loads(json.dumps(existing))
+    incoming[0]["bookmakers"][0]["markets"].append(
+        {"key": "spreads", "last_update": "2026-12-22T15:00:00Z"}
+    )
+    _odds_path(tmp_path).parent.mkdir(parents=True)
+    _odds_path(tmp_path).write_text(json.dumps(existing), encoding="utf-8")
+
+    _service(tmp_path, FakeApi(odds=json.dumps(incoming).encode())).download("NBA")
+
+    assert json.loads(_odds_path(tmp_path, sequence=2).read_text()) == incoming
 
 
 def test_last_update_below_event_level_counts_for_replacement(tmp_path: Path) -> None:

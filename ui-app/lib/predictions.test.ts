@@ -39,14 +39,14 @@ describe("matchupWithH2h", () => {
     const g = game({ h2h: { home: -150, away: 130 } });
     const p = predict(g, scores);
 
-    expect(matchupWithH2h(g, p)).toBe(`Miami Heat (+130,${p.awayScore}) at Boston Celtics (-150,${p.homeScore})`);
+    expect(matchupWithH2h(g, p)).toBe(`Miami Heat (+130,--,${p.awayScore}) at Boston Celtics (-150,--,${p.homeScore})`);
   });
 
   it("shows N/A next to both teams when no h2h prices are available", () => {
     const g = game({ h2h: null });
     const p = predict(g, scores);
 
-    expect(matchupWithH2h(g, p)).toBe(`Miami Heat (--,${p.awayScore}) at Boston Celtics (--,${p.homeScore})`);
+    expect(matchupWithH2h(g, p)).toBe(`Miami Heat (--,--,${p.awayScore}) at Boston Celtics (--,--,${p.homeScore})`);
   });
 });
 
@@ -308,7 +308,18 @@ describe("buildResultsHtml", () => {
   it("labels the matchup header with the H2H and network score format", () => {
     const html = buildResultsHtml({ sport: "NBA", schedule, scores });
 
-    expect(html).toContain("AWAY (H2H,NETWORK SCORE) AT HOME (H2H,NETWORK SCORE)");
+    expect(html).toContain("AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)");
+  });
+
+  it("exports linked spreads in recent and upcoming matchups", () => {
+    const linked = game({
+      h2h: { home: -150, away: 130 },
+      spreads: { home: -5.5, away: 5.5, home_link: "https://book/boston", away_link: "https://book/miami" },
+    });
+    const html = buildResultsHtml({ sport: "NBA", schedule: { ...schedule, recent: [linked], upcoming: [linked] }, scores });
+
+    expect(html.match(/href="https:\/\/book\/miami"[^>]*>\+5\.5<\/a>/g)).toHaveLength(2);
+    expect(html.match(/href="https:\/\/book\/boston"[^>]*>-5\.5<\/a>/g)).toHaveLength(2);
   });
 
   it("flags the date and matchup of a predicted upset green, but not the winner", () => {

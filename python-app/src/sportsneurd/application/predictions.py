@@ -16,11 +16,11 @@ DEFAULT_LOOKBACK_DAYS = 7
 ODDS_FILE_PATTERN = "TheOddsAPI_*.json"
 ODDS_FILE_DATE = re.compile(r"TheOddsAPI_(\d{8})")
 ODDS_BOOKMAKER = "draftkings"
-ODDS_MARKET = "h2h"
 # Balldontlie game dates are Eastern, while The Odds API commence_time is UTC.
 GAME_TIME_ZONE = ZoneInfo("America/New_York")
 
 H2hPrices = dict[tuple[date, str, str], dict[str, object]]
+SpreadPoints = dict[tuple[date, str, str], dict[str, object]]
 
 
 def _identity(name: str) -> str:
@@ -39,8 +39,10 @@ def predictions_source(
         sport_data = Path(data_root(sport))
         current = today()
         since = current - timedelta(days=max(lookback_days - 1, 0))
-        h2h = load_h2h(sport_data / "odds", normalize, since)
-        return load_schedule(sport_data, current, lookback_days, normalize, h2h)
+        h2h, spreads = _load_odds(sport_data / "odds", normalize, since)
+        return load_schedule(
+            sport_data, current, lookback_days, normalize, h2h, spreads
+        )
 
     return schedule
 
@@ -55,9 +57,18 @@ def load_h2h(
     Each game uses the newest odds snapshot that lists it with a usable price.
     Files dated before ``since`` are skipped. A missing folder gives no prices.
     """
-    prices: H2hPrices = {}
+    return _load_odds(odds_dir, canonical_team, since)[0]
+
+
+def _load_odds(
+    odds_dir: Path,
+    canonical_team: Callable[[str], str],
+    since: date | None,
+) -> tuple[H2hPrices, SpreadPoints]:
+    h2h: H2hPrices = {}
+    spreads: SpreadPoints = {}
     if not odds_dir.is_dir():
-        return prices
+        return h2h, spreads
     for path in sorted(odds_dir.glob(ODDS_FILE_PATTERN), reverse=True):
         if not _dated_on_or_after(path, since):
             continue
@@ -66,10 +77,11 @@ def load_h2h(
         except (OSError, UnicodeError, json.JSONDecodeError) as error:
             raise ValidationError(f"cannot read {path}: {error}") from error
         for event in events if isinstance(events, list) else []:
-            entry = _h2h_entry(event, canonical_team)
-            if entry is not None:
-                prices.setdefault(entry[0], entry[1])
-    return prices
+            for market, entries in (("h2h", h2h), ("spreads", spreads)):
+                entry = _market_entry(event, canonical_team, market)
+                if entry is not None:
+                    entries.setdefault(entry[0], entry[1])
+    return h2h, spreads
 
 
 def _dated_on_or_after(path: Path, since: date | None) -> bool:
@@ -81,8 +93,8 @@ def _dated_on_or_after(path: Path, since: date | None) -> bool:
     return datetime.strptime(match.group(1), "%Y%m%d").date() >= since
 
 
-def _h2h_entry(
-    event: object, canonical_team: Callable[[str], str]
+def _market_entry(
+    event: object, canonical_team: Callable[[str], str], market: str
 ) -> tuple[tuple[date, str, str], dict[str, object]] | None:
     if not isinstance(event, Mapping):
         return None
@@ -93,7 +105,7 @@ def _h2h_entry(
         return None
     if not isinstance(commence, str):
         return None
-    prices = _h2h_prices(event, home_name, away_name)
+    prices = _market_values(event, home_name, away_name, market)
     if prices is None:
         return None
     game_day = datetime.fromisoformat(commence).astimezone(GAME_TIME_ZONE).date()
@@ -101,25 +113,30 @@ def _h2h_entry(
     return key, prices
 
 
-def _h2h_prices(
-    event: Mapping[str, object], home: str, away: str
+def _market_values(
+    event: Mapping[str, object], home: str, away: str, market_key: str
 ) -> dict[str, object] | None:
     for bookmaker in event.get("bookmakers") or []:
         if not isinstance(bookmaker, Mapping) or bookmaker.get("key") != ODDS_BOOKMAKER:
             continue
         for market in bookmaker.get("markets") or []:
-            if not isinstance(market, Mapping) or market.get("key") != ODDS_MARKET:
+            if not isinstance(market, Mapping) or market.get("key") != market_key:
                 continue
+            field = "price" if market_key == "h2h" else "point"
             by_name = {
-                outcome.get("name"): outcome.get("price")
+                outcome.get("name"): outcome.get(field)
                 for outcome in market.get("outcomes") or []
                 if isinstance(outcome, Mapping)
             }
             home_price = by_name.get(home)
             away_price = by_name.get(away)
-            if isinstance(home_price, int) and isinstance(away_price, int):
+            number_type = int if market_key == "h2h" else (int, float)
+            if isinstance(home_price, number_type) and isinstance(
+                away_price, number_type
+            ):
                 prices = {"home": home_price, "away": away_price}
-                _add_link(prices, "event_link", bookmaker.get("link"))
+                if market_key == "h2h":
+                    _add_link(prices, "event_link", bookmaker.get("link"))
                 _add_link(prices, "home_link", _outcome_link(market, home))
                 _add_link(prices, "away_link", _outcome_link(market, away))
                 return prices
@@ -144,6 +161,7 @@ def load_schedule(
     lookback_days: int,
     canonical_team: Callable[[str], str] = _identity,
     h2h: H2hPrices | None = None,
+    spreads: SpreadPoints | None = None,
 ) -> dict[str, object]:
     """Return the active season's recent and upcoming games.
 
@@ -153,6 +171,7 @@ def load_schedule(
     if lookback_days < 0:
         raise ValidationError("lookbackDays cannot be negative")
     prices = h2h or {}
+    points = spreads or {}
     year, games = _active_season(data_root, today)
     first_day = min(_day(game) for game in games)
     last_day = max(_day(game) for game in games)
@@ -174,11 +193,11 @@ def load_schedule(
         if game.get("status_state") == FINAL_STATE:
             if window_start <= day <= today:
                 recent.append(
-                    _row(game, canonical_team, prices)
+                    _row(game, canonical_team, prices, points)
                     | {"invalid": _is_invalid(data_date, day, season_ended)}
                 )
         else:
-            upcoming.append(_row(game, canonical_team, prices))
+            upcoming.append(_row(game, canonical_team, prices, points))
 
     return {
         "tournamentYear": year,
@@ -233,6 +252,7 @@ def _row(
     game: Mapping[str, object],
     canonical_team: Callable[[str], str],
     h2h: H2hPrices,
+    spreads: SpreadPoints,
 ) -> dict:
     final = game.get("status_state") == FINAL_STATE
     day = _day(game)
@@ -245,13 +265,16 @@ def _row(
         "awayTeam": away,
         "homeScore": game["home_team_score"] if final else None,
         "awayScore": game["visitor_team_score"] if final else None,
-        "h2h": _match_h2h(h2h, day, home, away),
+        "h2h": _match_market(h2h, day, home, away),
+        "spreads": _match_market(spreads, day, home, away),
     }
 
 
-def _match_h2h(h2h: H2hPrices, day: date, home: str, away: str) -> dict | None:
+def _match_market(
+    prices: H2hPrices, day: date, home: str, away: str
+) -> dict | None:
     for offset in (0, -1, 1):
-        match = h2h.get((day + timedelta(days=offset), home, away))
+        match = prices.get((day + timedelta(days=offset), home, away))
         if match is not None:
             return match
     return None

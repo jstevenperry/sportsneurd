@@ -19,6 +19,7 @@ export interface ScheduleGame {
   invalid?: boolean;
   // DraftKings American moneyline prices from the latest odds snapshot. Absent or null when unavailable.
   h2h?: H2hPrices | null;
+  spreads?: SpreadPoints | null;
 }
 
 export interface H2hPrices {
@@ -26,6 +27,13 @@ export interface H2hPrices {
   away: number;
   // Bookmaker links from the odds response. Absent when the API did not return them.
   event_link?: string;
+  home_link?: string;
+  away_link?: string;
+}
+
+export interface SpreadPoints {
+  home: number;
+  away: number;
   home_link?: string;
   away_link?: string;
 }
@@ -56,11 +64,11 @@ export function roadWinTooltip(game: ScheduleGame): string {
   return `The ${game.awayTeam} should win this one on the road`;
 }
 
-// Matchup text with each team's h2h price and network score in parentheses, as (h2h,score).
+// Matchup text with each team's moneyline, spread, and network score.
 export function matchupWithH2h(game: ScheduleGame, prediction: Prediction): string {
   const away = formatPrice(game.h2h?.away);
   const home = formatPrice(game.h2h?.home);
-  return `${game.awayTeam} (${away},${prediction.awayScore ?? "-"}) at ${game.homeTeam} (${home},${prediction.homeScore ?? "-"})`;
+  return `${game.awayTeam} (${away},${formatPrice(game.spreads?.away)},${prediction.awayScore ?? "-"}) at ${game.homeTeam} (${home},${formatPrice(game.spreads?.home)},${prediction.homeScore ?? "-"})`;
 }
 
 export interface PredictionSchedule {
@@ -278,18 +286,19 @@ const LINK_STYLE = "color:#1d4ed8;font-weight:bold;text-decoration:underline";
 const HEADER_STYLE = "background-color:#6b7280;color:#fff";
 
 // Matches the view's section-note text next to the Matchup header.
-const matchupHeaderHtml = `Matchup <span style="font-size:0.65rem;font-weight:normal;text-transform:none;white-space:nowrap">AWAY (H2H,NETWORK SCORE) AT HOME (H2H,NETWORK SCORE)</span>`;
+const matchupHeaderHtml = `Matchup <span style="font-size:0.65rem;font-weight:normal;text-transform:none;white-space:nowrap">AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)</span>`;
 
 function pill(label: string, tone: string, title?: string, contentHtml?: string): string {
   const titleAttribute = title ? ` title="${escapeHtml(title)}"` : "";
   return ` <span${titleAttribute} style="display:inline-block;white-space:nowrap;margin-left:0.4rem;padding:0.1rem 0.6rem;border-radius:999px;font-size:0.7rem;text-transform:uppercase;${tone}">${contentHtml ?? escapeHtml(label)}</span>`;
 }
 
-// Same text as matchupWithH2h, with each price linked when the odds provide its link.
+// Same text as matchupWithH2h, with each market linked when its link is available.
 function matchupHtml(game: ScheduleGame, prediction: Prediction): string {
   const h2h = game.h2h;
-  const away = `${escapeHtml(game.awayTeam)} (${linkHtml(formatPrice(h2h?.away), h2h?.away_link)},${escapeHtml(String(prediction.awayScore ?? "-"))})`;
-  const home = `${escapeHtml(game.homeTeam)} (${linkHtml(formatPrice(h2h?.home), h2h?.home_link)},${escapeHtml(String(prediction.homeScore ?? "-"))})`;
+  const spreads = game.spreads;
+  const away = `${escapeHtml(game.awayTeam)} (${linkHtml(formatPrice(h2h?.away), h2h?.away_link)},${linkHtml(formatPrice(spreads?.away), spreads?.away_link)},${escapeHtml(String(prediction.awayScore ?? "-"))})`;
+  const home = `${escapeHtml(game.homeTeam)} (${linkHtml(formatPrice(h2h?.home), h2h?.home_link)},${linkHtml(formatPrice(spreads?.home), spreads?.home_link)},${escapeHtml(String(prediction.homeScore ?? "-"))})`;
   return `${away} at ${home}`;
 }
 
