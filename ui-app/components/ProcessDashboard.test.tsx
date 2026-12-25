@@ -18,6 +18,49 @@ const worker: Responder = {
 };
 
 describe("ProcessDashboard", () => {
+  it("shows each process's read and write rates from successive samples", async () => {
+    vi.useFakeTimers();
+    const counts = new Map<string, number>();
+    const fetchImpl = vi.fn(async (url: string) => {
+      const count = counts.get(url) ?? 0;
+      counts.set(url, count + 1);
+      const workerSample = url.includes(":8288/");
+      const readRate = workerSample ? 3 : 1.5;
+      const writeRate = workerSample ? 4 : 2.5;
+      return new Response(JSON.stringify({
+        cpuSeconds: count, sampledAt: 100 + count * 2, cpuCount: 4, memoryBytes: 512,
+        systemMemoryBytes: 1024, threads: 2, uptimeSeconds: 30,
+        diskReadBytes: count * readRate * 2 * 1024 ** 2,
+        diskWriteBytes: count * writeRate * 2 * 1024 ** 2,
+      }));
+    });
+    render(<ProcessDashboard manager={manager} responders={[manager, worker]} baseUrl="http://localhost" fetchImpl={fetchImpl} />);
+    const managerCard = screen.getByRole("region", { name: /manager.*8287/i });
+    const workerCard = screen.getByRole("region", { name: /worker.*8288/i });
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(within(managerCard).getByLabelText("Disk read rate unavailable")).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(within(managerCard).getByRole("img", { name: "Disk read 1.500 MiB/s" })).toBeTruthy();
+    expect(within(managerCard).getByRole("img", { name: "Disk write 2.500 MiB/s" })).toBeTruthy();
+    expect(within(workerCard).getByRole("img", { name: "Disk read 3.000 MiB/s" })).toBeTruthy();
+    expect(within(workerCard).getByRole("img", { name: "Disk write 4.000 MiB/s" })).toBeTruthy();
+  });
+
+  it("keeps other metrics available when an older process has no disk counters", async () => {
+    vi.useFakeTimers();
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      cpuSeconds: 1, sampledAt: 1, cpuCount: 4, memoryBytes: 512,
+      systemMemoryBytes: 1024, threads: 2, uptimeSeconds: 30,
+    })));
+    render(<ProcessDashboard manager={manager} responders={[manager]} baseUrl="http://localhost" fetchImpl={fetchImpl} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByLabelText("Disk read rate unavailable")).toBeTruthy();
+    expect(screen.getByLabelText("Disk write rate unavailable")).toBeTruthy();
+    expect(screen.getByText("MEMORY 50.0%")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("defaults to two seconds and polls at the selected interval", async () => {
     vi.useFakeTimers();
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
@@ -143,7 +186,7 @@ describe("ProcessDashboard", () => {
     expect(screen.getByRole("img", { name: "CPU: 200.0%" }).closest(".process-gauge")?.classList.contains("process-gauge-limit")).toBe(false);
   });
 
-  it("shows a seven-segment thread count between the gauges and updates all digits", async () => {
+  it("shows both gauges beside the stacked process statistics and updates the thread count", async () => {
     vi.useFakeTimers();
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({
@@ -155,19 +198,27 @@ describe("ProcessDashboard", () => {
         systemMemoryBytes: 8 * 1024 ** 2, threads: 42, uptimeSeconds: 40,
       })));
     const { container } = render(<ProcessDashboard manager={manager} responders={[manager]} baseUrl="http://localhost" fetchImpl={fetchImpl} />);
-    const row = container.querySelector(".process-gauges");
+    const row = container.querySelector(".process-summary");
     const cpu = screen.getByRole("img", { name: "CPU: —" });
     const memory = screen.getByRole("img", { name: "Memory: —" });
     const missing = screen.getByRole("img", { name: "Thread count unavailable" });
-    expect(cpu.compareDocumentPosition(missing) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(missing.compareDocumentPosition(memory) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    if (!(row instanceof HTMLElement)) throw new Error("Missing gauge row");
-    expect(within(row).getByText("Threads")).toBeTruthy();
+    if (!(row instanceof HTMLElement)) throw new Error("Missing process summary");
+    const gauges = row.querySelector(".process-gauges");
+    const details = row.querySelector(".process-metric-details");
+    if (!gauges || !details) throw new Error("Missing gauges or process statistics");
+    expect(gauges.contains(cpu)).toBe(true);
+    expect(gauges.contains(memory)).toBe(true);
+    expect(details.contains(missing)).toBe(true);
+    expect(gauges.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(Array.from(details.querySelectorAll("dt"), (label) => label.textContent)).toEqual([
+      "Threads", "Memory", "Uptime", "Disk read", "Disk write",
+    ]);
+    expect(missing.closest("dd")?.classList.contains("process-metric-readout")).toBe(true);
 
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(screen.getByRole("img", { name: "1.0 MiB" })).toBeTruthy();
     const display = screen.getByRole("img", { name: "120 threads" });
-    expect(display.compareDocumentPosition(within(row).getByText("Threads")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(display.closest("dd")?.classList.contains("process-metric-readout")).toBe(true);
     const digits = Array.from(display.querySelectorAll("[data-digit]"));
     expect(digits.map((digit) => digit.getAttribute("data-digit"))).toEqual(["1", "2", "0"]);
     expect(digits.map((digit) =>

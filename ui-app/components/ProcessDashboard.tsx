@@ -32,6 +32,8 @@ interface ProcessMetrics {
   systemMemoryBytes: number;
   threads: number;
   uptimeSeconds: number;
+  diskReadBytes?: number | null;
+  diskWriteBytes?: number | null;
 }
 
 interface ProcessDashboardProps {
@@ -58,6 +60,11 @@ function formatUptime(seconds: number): string {
   const minutes = Math.floor((total % 3600) / 60);
   const rest = total % 60;
   return [hours, minutes, rest].map((part) => String(part).padStart(2, "0")).join(":");
+}
+
+function diskRate(current: number | null | undefined, previous: number | null | undefined, elapsed: number): number | null {
+  if (typeof current !== "number" || typeof previous !== "number" || elapsed <= 0 || current < previous) return null;
+  return (current - previous) / elapsed / 1024 ** 2;
 }
 
 function Gauge({ label, value, max, warnAtMax = false }: { label: string; value: number | null; max: number | null; warnAtMax?: boolean }) {
@@ -132,19 +139,10 @@ function SevenSegmentDisplay({ value, label }: { value: string; label: string })
   );
 }
 
-function ThreadDisplay({ count }: { count: number | null }) {
-  return (
-    <div className="process-thread-display">
-      <div className="process-thread-readout">
-        {count === null ? (
-          <span role="img" aria-label="Thread count unavailable">—</span>
-        ) : (
-          <SevenSegmentDisplay value={String(count)} label={`${count} threads`} />
-        )}
-      </div>
-      <span className="pill-label">Threads</span>
-    </div>
-  );
+function DiskRate({ label, rate }: { label: string; rate: number | null }) {
+  if (rate === null) return <span role="img" aria-label={`${label} rate unavailable`}>—</span>;
+  const value = rate.toFixed(3);
+  return <><SevenSegmentDisplay value={value} label={`${label} ${value} MiB/s`} /><span aria-hidden="true">MiB/s</span></>;
 }
 
 function ProcessCard({
@@ -155,7 +153,7 @@ function ProcessCard({
   fetchImpl: FetchLike;
   intervalMs: number;
 }) {
-  const [sample, setSample] = useState<{ metrics: ProcessMetrics; cpu: number | null; receivedAt: number } | null>(null);
+  const [sample, setSample] = useState<{ metrics: ProcessMetrics; cpu: number | null; diskRead: number | null; diskWrite: number | null; receivedAt: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [clockNow, setClockNow] = useState(() => performance.now());
   const previous = useRef<ProcessMetrics | null>(null);
@@ -181,8 +179,10 @@ function ProcessCard({
         const cpu = prior && elapsed > 0 && data.cpuSeconds >= prior.cpuSeconds
           ? (data.cpuSeconds - prior.cpuSeconds) / elapsed * 100
           : null;
+        const diskRead = diskRate(data.diskReadBytes, prior?.diskReadBytes, elapsed);
+        const diskWrite = diskRate(data.diskWriteBytes, prior?.diskWriteBytes, elapsed);
         previous.current = data;
-        setSample({ metrics: data, cpu, receivedAt: performance.now() });
+        setSample({ metrics: data, cpu, diskRead, diskWrite, receivedAt: performance.now() });
         setError(null);
       } catch (caught) {
         if (stopped) return;
@@ -214,25 +214,40 @@ function ProcessCard({
           )}
         </h3>
         {error && <p role="alert">{error}</p>}
-        <div className="process-gauges">
-          <Gauge label="CPU" value={sample?.cpu ?? null} max={CPU_GAUGE_MAX} warnAtMax />
-          <ThreadDisplay count={metrics?.threads ?? null} />
-          <Gauge label="Memory" value={metrics ? metrics.memoryBytes / metrics.systemMemoryBytes * 100 : null} max={100} />
+        <div className="process-summary">
+          <div className="process-gauges">
+            <Gauge label="CPU" value={sample?.cpu ?? null} max={CPU_GAUGE_MAX} warnAtMax />
+            <Gauge label="Memory" value={metrics ? metrics.memoryBytes / metrics.systemMemoryBytes * 100 : null} max={100} />
+          </div>
+          <dl className="process-metric-details">
+            <div>
+              <dt><span className="pill-label">Threads</span></dt>
+              <dd className="process-metric-readout">
+                {metrics ? <SevenSegmentDisplay value={String(metrics.threads)} label={`${metrics.threads} threads`} /> : <span role="img" aria-label="Thread count unavailable">—</span>}
+              </dd>
+            </div>
+            <div>
+              <dt><span className="pill-label">Memory</span></dt>
+              <dd className="process-metric-readout">
+                {memory === null ? "—" : <><SevenSegmentDisplay value={memory} label={`${memory} MiB`} /><span aria-hidden="true">MiB</span></>}
+              </dd>
+            </div>
+            <div>
+              <dt><span className="pill-label">Uptime</span></dt>
+              <dd className="process-metric-readout">
+                {uptime === null ? "—" : <SevenSegmentDisplay value={uptime} label={uptime} />}
+              </dd>
+            </div>
+            <div>
+              <dt><span className="pill-label">Disk read</span></dt>
+              <dd className="process-metric-readout"><DiskRate label="Disk read" rate={sample?.diskRead ?? null} /></dd>
+            </div>
+            <div>
+              <dt><span className="pill-label">Disk write</span></dt>
+              <dd className="process-metric-readout"><DiskRate label="Disk write" rate={sample?.diskWrite ?? null} /></dd>
+            </div>
+          </dl>
         </div>
-        <dl className="process-metric-details">
-          <div>
-            <dt><span className="pill-label">Memory</span></dt>
-            <dd className="process-metric-readout">
-              {memory === null ? "—" : <><SevenSegmentDisplay value={memory} label={`${memory} MiB`} /><span aria-hidden="true">MiB</span></>}
-            </dd>
-          </div>
-          <div>
-            <dt><span className="pill-label">Uptime</span></dt>
-            <dd className="process-metric-readout">
-              {uptime === null ? "—" : <SevenSegmentDisplay value={uptime} label={uptime} />}
-            </dd>
-          </div>
-        </dl>
       </div>
     </section>
   );

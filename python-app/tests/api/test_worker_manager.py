@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import os
 import signal
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -202,7 +203,41 @@ def test_worker_metrics_are_available_without_extending_idle(
     assert data["systemMemoryBytes"] >= data["memoryBytes"]
     assert data["threads"] > 0
     assert data["uptimeSeconds"] >= 0
+    for field in ("diskReadBytes", "diskWriteBytes"):
+        assert data[field] is None or data[field] >= 0
+        if sys.platform in ("darwin", "linux", "win32"):
+            assert isinstance(data[field], int)
     assert lifecycle.last_activity == before
+
+
+@pytest.mark.parametrize("error_type", [OSError, NotImplementedError])
+def test_disk_io_failure_does_not_hide_other_process_metrics(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    error_type,
+) -> None:
+    def fail(_process):
+        raise error_type("disk counters unavailable")
+
+    monkeypatch.setattr("sportsneurd.main.read_process_disk_io", fail)
+    monkeypatch.setenv("SPORTSNEURD_WORKER_TOKEN", "test-token")
+    monkeypatch.setenv("SPORTSNEURD_WORKER_LOG_FD", "0")
+    dependencies = ApplicationDependencies(
+        registry=SportRegistry(()),
+        training=SimpleNamespace(),
+        models=SimpleNamespace(),
+        status=StatusService(),
+    )
+    app = create_app(AppSettings(_env_file=None, resource_root=tmp_path), dependencies)
+
+    response = TestClient(app).get("/status/metrics")
+
+    assert response.status_code == 200
+    assert response.json()["cpuCount"] > 0
+    assert response.json()["diskReadBytes"] is None
+    assert response.json()["diskWriteBytes"] is None
+    assert "disk counters unavailable" in caplog.text
 
 
 def test_only_one_manager_per_resource_root(tmp_path: Path) -> None:

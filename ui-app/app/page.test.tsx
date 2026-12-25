@@ -73,6 +73,15 @@ describe("Home sidebar", () => {
     expect(screen.getByRole("region", { name: /manager.*8290/i })).toBeTruthy();
     expect(screen.getByRole("region", { name: /worker.*8291/i })).toBeTruthy();
     await waitFor(() => expect(screen.getAllByText("MEMORY 50.0%")).toHaveLength(2));
+
+    const startRun = screen.getByRole("button", { name: "START RUN" });
+    const shutdown = screen.getByRole("button", { name: /shut down process/i });
+    expect(shutdown.nextElementSibling).toBe(startRun);
+    expect(screen.getByRole("complementary").contains(startRun)).toBe(false);
+
+    fireEvent.click(startRun);
+    expect(screen.getByText("Run form")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /shut down process/i })).toBeNull();
   });
 
   it("shows a managed worker's logs in its process view", async () => {
@@ -86,34 +95,19 @@ describe("Home sidebar", () => {
 
     expect(screen.getByText("5678")).toBeTruthy();
     expect(screen.getByText("PID")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "START RUN" })).toBeNull();
     await waitFor(() => expect((screen.getByRole("textbox", { name: /log tail/i }) as HTMLTextAreaElement).value).toBe("worker startup"));
   });
 
-  it("places START RUN below Analytics", () => {
-    render(<Home />);
-
-    const aside = screen.getByRole("complementary");
-    const startRun = screen.getByRole("button", { name: "START RUN" });
-    const analyticsHeading = screen.getByRole("heading", { name: "Analytics" });
-
-    expect(aside.contains(startRun)).toBe(true);
-    const children = Array.from(aside.children);
-    expect(children.indexOf(startRun)).toBeGreaterThan(
-      children.indexOf(analyticsHeading),
-    );
-  });
-
-  it("places the process list between Analytics and START RUN", () => {
+  it("places the process list below its heading", () => {
     render(<Home />);
 
     const analytics = screen.getByRole("heading", { name: "Analytics" });
     const processes = screen.getByRole("heading", { name: "Processes" });
     const processList = screen.getByText("Process list");
-    const startRun = screen.getByRole("button", { name: "START RUN" });
 
     expect(analytics.nextElementSibling?.nextElementSibling).toBe(processes);
     expect(processes.nextElementSibling).toBe(processList);
-    expect(processList.nextElementSibling).toBe(startRun);
   });
 
   it("defaults analytics to 90 seconds and preserves a changed interval across sports", () => {

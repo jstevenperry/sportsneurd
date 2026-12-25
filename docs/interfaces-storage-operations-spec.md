@@ -283,10 +283,14 @@ Process metrics fields:
 - `systemMemoryBytes`: total host physical memory.
 - `threads`: thread count for this process.
 - `uptimeSeconds`: seconds since this process started.
+- `diskReadBytes`, `diskWriteBytes`: cumulative per-process disk I/O byte
+  counters, or `null` when unavailable.
 
 The UI may derive process CPU utilization from the change in `cpuSeconds`
 divided by the change in `sampledAt`; this is not returned as a backend CPU
-percentage and is never host-wide or worker-total usage.
+percentage and is never host-wide or worker-total usage. The UI also derives
+disk read and write rates in MiB/s from the change in each byte counter over
+the sample interval. These rates show disk activity, not time spent waiting.
 
 Run object fields:
 

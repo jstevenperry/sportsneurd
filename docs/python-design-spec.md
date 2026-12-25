@@ -702,7 +702,8 @@ managed manager or worker, `/status` also includes `role`, `managerId`, and
 
 `/status/metrics` exists only for managers and managed workers. It reports
 process CPU seconds, monotonic sample time, logical CPU count, resident and
-physical memory, thread count, and uptime. `/status/logs` exists only for
+physical memory, thread count, uptime, and available per-process disk read and
+write byte counters. `/status/logs` exists only for
 workers and returns up to 1 MiB of UTF-8-safe output per byte offset.
 Managers acquire workers; workers require the current lease on run-starting
 POST requests. Managed-worker idle shutdown, lease expiry/renewal, request

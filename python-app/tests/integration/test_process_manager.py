@@ -106,6 +106,11 @@ def test_real_worker_start_reuse_logs_and_idle_exit(tmp_path: Path) -> None:
                 try:
                     metrics = client.get(f"{url}/status/metrics")
                     metrics.raise_for_status()
+                    for field in ("diskReadBytes", "diskWriteBytes"):
+                        value = metrics.json()[field]
+                        assert value is None or isinstance(value, int)
+                        if sys.platform in ("darwin", "linux", "win32"):
+                            assert isinstance(value, int)
                     samples += 1
                 except httpx.ConnectError:
                     break

@@ -132,8 +132,9 @@ available only while the worker is alive, not after exit. Do not bind these
 unauthenticated status, metrics, or log endpoints to an untrusted network.
 
 `GET /status/metrics` on a manager or worker returns the process CPU time,
-monotonic sample time, logical CPU count, resident memory, host physical memory, thread count, and
-uptime. It measures the server process, not its child processes. Reading metrics
+monotonic sample time, logical CPU count, resident memory, host physical memory, thread count,
+uptime, and disk read/write byte counters when available. It measures the server
+process, not its child processes. Reading metrics
 does not extend a worker's idle timeout.
 
 Idle shutdown starts after the last request, run, or reservation ends; polling
@@ -159,7 +160,8 @@ can begin and `409` while work is active.
 Managed processes add `role`, `managerId`, and `pid` to `/status`.
 `GET /status/metrics` is available only on a manager or managed worker and
 reports CPU seconds, sample time, logical CPU count, resident/system memory,
-thread count, and uptime for that process (not its children).
+thread count, uptime, and disk read/write byte counters for that process (not
+its children). Disk counters are null when unavailable.
 `GET /status/logs?offset=0` is available only on a managed worker; use the
 returned byte offset to read the next UTF-8-safe log chunk.
 

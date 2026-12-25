@@ -56,6 +56,7 @@ from sportsneurd.application.odds_scheduler import (
     odds_run_times,
 )
 from sportsneurd.application.predictions import predictions_source
+from sportsneurd.application.process_io import read_process_disk_io
 from sportsneurd.application.process_manager import ProcessManager
 from sportsneurd.application.simulation_workers import build_simulation_dependencies
 from sportsneurd.application.tournament import TournamentService
@@ -317,12 +318,17 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     if manager is not None or lifecycle is not None:
 
         @app.get("/status/metrics")
-        def process_metrics() -> dict[str, int | float]:
+        def process_metrics() -> dict[str, int | float | None]:
             process = psutil.Process()
             cpu_count = os.cpu_count()
             if cpu_count is None:
                 raise RuntimeError("Could not determine logical CPU count")
             with process.oneshot():
+                try:
+                    disk_io = read_process_disk_io(process)
+                except (OSError, NotImplementedError, psutil.Error) as error:
+                    logger.warning("Disk I/O counters unavailable: %s", error)
+                    disk_io = None
                 return {
                     "cpuSeconds": time.process_time(),
                     "sampledAt": time.monotonic(),
@@ -331,6 +337,8 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
                     "systemMemoryBytes": psutil.virtual_memory().total,
                     "threads": process.num_threads(),
                     "uptimeSeconds": time.time() - process.create_time(),
+                    "diskReadBytes": disk_io[0] if disk_io is not None else None,
+                    "diskWriteBytes": disk_io[1] if disk_io is not None else None,
                 }
 
     if manager is not None:

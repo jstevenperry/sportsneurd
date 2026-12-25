@@ -130,20 +130,6 @@ export default function Home() {
             }}
           />
 
-          <button
-            type="button"
-            className="sidebar-title-button"
-            aria-pressed={selectedStartRun}
-            onClick={() => {
-              setSelectedStartRun(true);
-              setSelectedPort(null);
-              setSelectedSport(null);
-              setSelectedAnalyticsSport(null);
-              setShutdownMessage(null);
-            }}
-          >
-            START RUN
-          </button>
         </aside>
 
         <div className="detail">
@@ -201,6 +187,21 @@ export default function Home() {
                 >
                   Shut down process
                 </button>
+                {selected.status.role === "manager" && (
+                  <button
+                    type="button"
+                    className="lcars-button"
+                    onClick={() => {
+                      setSelectedStartRun(true);
+                      setSelectedPort(null);
+                      setSelectedSport(null);
+                      setSelectedAnalyticsSport(null);
+                      setShutdownMessage(null);
+                    }}
+                  >
+                    START RUN
+                  </button>
+                )}
               </div>
               {shutdownMessage && <p>{shutdownMessage}</p>}
               {selected.status.role === "manager" && (
