@@ -2,7 +2,8 @@
 
 A FastAPI service that trains neural networks (Keras) on team season statistics
 and uses them to predict how far each team will go in a tournament. It supports
-NCAA basketball (`ncaabb`), MLB (`mlb`), and NFL (`nfl`).
+NCAA basketball (`ncaabb`), MLB (`mlb`), NFL (`nfl`), college football
+(`cfb`), and the NBA (`nba`).
 
 Run all commands from `python-app/`. Python 3.12 and `uv` are required.
 
@@ -11,6 +12,7 @@ Run all commands from `python-app/`. Python 3.12 and `uv` are required.
 - [Install and run](#install-and-run)
 - [Configuration](#configuration)
 - [Managed workers](#managed-workers)
+- [Status and predictions](#status-and-predictions)
 - [Concepts](#concepts)
   - [How a network is trained](#how-a-network-is-trained)
   - [Batch training](#batch-training)
@@ -42,16 +44,23 @@ Runtime paths and limits are set with `SPORTSNEURD_` environment variables (or a
 
 | Variable | Purpose |
 | --- | --- |
+| `SPORTSNEURD_BIND_HOST` | Bind address (default `127.0.0.1`). Managed workers require POSIX socket inheritance. |
 | `SPORTSNEURD_PORT_START`, `SPORTSNEURD_PORT_END` | Inclusive port range the server scans for a free port (defaults `8287` and `8400`; `PORT_END` must be ≥ `PORT_START`). |
+| `SPORTSNEURD_CORS_ALLOWED_ORIGINS` | CORS origins (default `["http://localhost:3000"]`). |
 | `SPORTSNEURD_RESOURCE_ROOT` | Root of the season/participant CSV resources and the saved `Networks` directory. |
-| `SPORTSNEURD_EVENT_DATABASE` | Location of the management-event SQLite database (default `<SPORTSNEURD_RESOURCE_ROOT>/events.sqlite`). |
+| `SPORTSNEURD_PERFORMANCE_THRESHOLD` | Persistence-threshold fallback as a percentage (default `70`); the request DTO defaults an omitted `networkPerformanceThreshold` to `51`, and this setting is used when that field is explicitly `null`. |
+| `SPORTSNEURD_MAX_REQUEST_BODY_BYTES` | Maximum request-body size (default `1048576` bytes). |
+| `SPORTSNEURD_SHUTDOWN_DEADLINE_SECONDS` | Batch shutdown wait deadline (default `30` seconds). |
+| `SPORTSNEURD_BATCH_WORKERS`, `SPORTSNEURD_BATCH_QUEUE_CAPACITY` | Concurrent batch workers (default `1`) and waiting queue capacity (default `10`). |
+| `SPORTSNEURD_SIMULATION_WORKERS` | Concurrent simulation workers (default `4`). |
+| `SPORTSNEURD_TOURNAMENT_DISTANCE_FACTOR` | Tournament scoring factor (default `0`). |
 | `BALLDONTLIE_API_TOKEN` | API token for the balldontlie season-download endpoint. Required only to start a download job; never logged. |
 | `BALLDONTLIE_REQUEST_INTERVAL_SECONDS` | Optional. Seconds between balldontlie requests (default `15`). Raise the value only if your data tier allows fewer requests per minute; lower the value only if your tier allows more. Must be greater than 0. |
-| `SPORTSNEURD_THEODDSAPI_KEY` | API key for The Odds API. Required only for `POST /admin/odds/downloads`; never logged. Set it before each backend launch. When set, the backend also downloads odds for the sports in `SPORTSNEURD_ODDS_SCHEDULE_SPORTS` (default `["NBA","NFL"]`) every day at 06:00 America/Chicago. |
-| `BALLDONTLIE_API_TOKEN` (scheduled run) | When set, the backend also re-downloads the latest season folder (highest year under `<SPORT>/data`) for the sports in `SPORTSNEURD_DOWNLOAD_SCHEDULE_SPORTS` (default `["NBA","NFL"]`) every day at 06:30 America/Chicago, one sport at a time. A sport with no season folder is skipped. To advance to a new season, download it once through the UI or API. A job that ends in any state is not repeated that day. A job waits and retries every 15 minutes while another download job is active. |
-| `SPORTSNEURD_ODDS_SCHEDULE_SPORTS`, `SPORTSNEURD_DOWNLOAD_SCHEDULE_SPORTS` | Sports for the daily scheduled runs above (JSON list, default `["NBA","NFL"]`). The scheduled jobs run only while a SportsNeurd backend process is running; on startup, a missing odds day is downloaded at once. Only one process holds the scheduler lock, `resources/.daily_scheduler.lock` (`fcntl`, so macOS and Linux only). |
+| `SPORTSNEURD_THEODDSAPI_KEY` | API key for The Odds API. Required only for `POST /admin/odds/downloads`; never logged. When set, scheduled odds downloads run for `SPORTSNEURD_ODDS_SCHEDULE_SPORTS` (default `["NBA","NFL"]`) at 06:00 and then every `SPORTSNEURD_ODDS_INTERVAL_HOURS` (default `4`, integer 1–18) hours in America/Chicago. |
+| `BALLDONTLIE_API_TOKEN` (scheduled run) | When set, the backend re-downloads the latest season folder (highest year under `<SPORT>/data`) for the sports in `SPORTSNEURD_DOWNLOAD_SCHEDULE_SPORTS` (default `["NBA","NFL"]`) daily at 06:30 America/Chicago, one sport at a time. A sport with no season folder is skipped. A job that ends in any state is not repeated that day. A job waits and retries every 15 minutes while another download job is active. |
+| `SPORTSNEURD_ODDS_SCHEDULE_SPORTS`, `SPORTSNEURD_DOWNLOAD_SCHEDULE_SPORTS` | Sports for the scheduled runs (JSON lists, each default `["NBA","NFL"]`). Schedules run only while a non-worker backend process is running; missed schedule slots are skipped on startup. Only one process holds `resources/.daily_scheduler.lock` (`fcntl`, so macOS and Linux only). |
 | `SPORTSNEURD_MAX_BATCH_ITERATIONS` | Maximum iterations per batch request (default 10,000). |
-| `SPORTSNEURD_SMOOTH_TRAINING_DATA`, `SPORTSNEURD_SMOOTH_EVALUATION_DATA` | Enable smoothing independently for each dataset (both default `false`); the request fields `smoothTrainingData` and `smoothEvaluationData` override these defaults. |
+| `SPORTSNEURD_SMOOTH_TRAINING_DATA`, `SPORTSNEURD_SMOOTH_EVALUATION_DATA` | Enable smoothing independently (defaults `false` and `true`, respectively); request fields `smoothTrainingData` and `smoothEvaluationData` override these defaults. Sports without configured smoothing multiplicities are unchanged. |
 | `SPORTSNEURD_TRAINING_LOG_LEVEL` | `INFO` (default) or `DEBUG`; single-network runs always log a detailed summary at `INFO` (including early-stopped runs), and `DEBUG` adds progress at the training reporting intervals. |
 | `SPORTSNEURD_ACCESS_LOG_LEVEL` | `INFO` (default) suppresses routine HTTP access logs; `DEBUG` shows them. Endpoint warnings and errors are always enabled. |
 | `SPORTSNEURD_PROCESS_MANAGER` | Enable the opt-in worker manager (`false` by default). |
@@ -59,17 +68,15 @@ Runtime paths and limits are set with `SPORTSNEURD_` environment variables (or a
 | `SPORTSNEURD_WORKER_LEASE_SECONDS` | Inactive reservation timeout in seconds (default `900`; positive finite number). |
 
 **Saved networks.** Each saved network is two files under
-`Networks/<SPORT>` in the resource root (for example `Networks/NCAABB` or
-`Networks/MLB`):
+`Networks/<SPORT>` in the resource root (for example `Networks/NCAABB`,
+`Networks/MLB`, or `Networks/NFL`):
 
 - `<UUID>.model.keras`: the trained Keras model.
 - `<UUID>.json`: its network report and manifest (settings, metrics, and the
   training and evaluation years).
 
-Networks are discovered by scanning these JSON files. The SQLite database at
-`SPORTSNEURD_EVENT_DATABASE` stores management events only and holds no model
-information. Stale `Networks/descriptor-index.sqlite` files from earlier versions
-are unused and can be deleted.
+Networks are discovered by scanning these JSON files. The application does not
+persist run/event status; status is held in memory by each process.
 
 ## Managed workers
 
@@ -138,6 +145,32 @@ worker cannot be contacted during shutdown, it retains its independent idle and
 lease timeouts. A crashed manager cannot reattach to old workers; they eventually
 exit on their own. Keep the manager running to continue scheduled jobs.
 
+## Status and predictions
+
+`GET /status` reports the process port, start time, and in-memory run snapshots.
+Each run includes its type, sport, correlation ID, start/end times, activity,
+progress, outcome, result, request body, and data locations when available.
+Finished runs remain listed until dismissed with
+`DELETE /status/runs/{correlationId}`. Cancel supported active runs with
+`POST /status/runs/{correlationId}/cancel`; batch training, simulations, and
+downloads are cancellable. `POST /status/shutdown` returns `202` when shutdown
+can begin and `409` while work is active.
+
+Managed processes add `role`, `managerId`, and `pid` to `/status`.
+`GET /status/metrics` is available only on a manager or managed worker and
+reports CPU seconds, sample time, logical CPU count, resident/system memory,
+thread count, and uptime for that process (not its children).
+`GET /status/logs?offset=0` is available only on a managed worker; use the
+returned byte offset to read the next UTF-8-safe log chunk.
+
+`GET /{sport}/predictions/schedule` serves the recent/upcoming game schedule
+from that sport's balldontlie `games_*.json` files and, when present, odds
+snapshots. `lookbackDays` defaults to 7. Schedule data includes recent-game
+validity and data timestamps; odds are DraftKings head-to-head prices when
+available. The route selects the latest season that has started and rejects a
+lookback window that reaches before that season's first game. NBA schedules
+use NBA team-name canonicalization.
+
 ## Concepts
 
 ### How a network is trained
@@ -145,14 +178,16 @@ exit on their own. Keep the manager running to continue scheduled jobs.
 A network is a classifier. Its inputs are one team's season statistics for one
 year, and its outputs are probabilities over a fixed set of classes that
 describe how far the team went in the tournament (seven classes for NCAA
-basketball, six for MLB and NFL). Training teaches the network to predict that outcome
-from the statistics.
+basketball and six for MLB, NFL, CFB, and NBA). Training teaches the network to
+predict that outcome from the statistics.
 
 Every request names two disjoint sets of years:
 
 - **Training years**: labeled seasons the network learns from.
 - **Evaluation years**: labeled seasons held back to measure how well the
-  finished network generalizes. They are never read during training.
+  finished network generalizes. The evaluation dataset is prepared before the
+  epoch loop, but is not used for model updates or scored until training
+  reaches its target.
 
 Training works like this:
 
@@ -199,8 +234,8 @@ request plus `numberOfBatchIterations`:
 
 (See `tests/integration/requests/` for complete requests.) The server replies
 `202 Accepted` with a `batchTrainingRunId` and keeps working in the background.
-Progress and the final summary are logged by the server and recorded as
-management events, which can be polled for completion.
+Progress and the final summary are logged by the server and exposed through
+the process-local `/status` run snapshot.
 
 How a batch behaves:
 
@@ -211,7 +246,7 @@ How a batch behaves:
   For reproducibility, an explicit `seed` uses that seed plus the iteration
   number. A single run uses the explicit seed directly, or chooses a random
   seed in the same range if omitted. Seeds are recorded in saved manifests
-  and batch iteration events, and in reports for unsaved single runs.
+  and unsaved training reports.
 - **Shuffling.** Set `"shuffle": true` in either request JSON to shuffle
   training rows each epoch; it defaults to `false`. Evaluation rows are not
   shuffled.
@@ -253,7 +288,7 @@ The server works through these steps:
    - the metadata is missing or corrupt, or the sport does not match.
 
    The server logs one summary of requested, eligible, and dropped networks
-   before scoring; individual drops are recorded as management events. If no
+   before scoring; individual drops are reported in logs. If no
    network remains, the request fails with a "no valid networks available"
    message.
 2. **Score each remaining network.** The network is loaded, the tournament
@@ -302,19 +337,19 @@ Requested network IDs are de-duplicated, so a repeated ID is only counted once.
 While the run progresses, the server logs one line per network with that
 network's elapsed time, the total elapsed time, and an estimate of the time
 remaining (all as `HH:MM:SS`), and it records start, end, and any skip or
-failure as management events. See
+failure through the process-local status API. See
 [Live training requests](#live-training-requests) for a ready-made client.
 
 ## Data handling notes
 
-- Blank numeric season statistics are filled with zero for NCAA, MLB, and NFL.
+- Blank numeric season statistics are filled with zero for the supported sports.
 - NFL uses 46 offense and defense inputs and excludes defensive rushing yards
   allowed per attempt. Washington's historical names are canonicalized to
   Washington Commanders. NFL simulations produce rankings, not brackets.
-- Smoothing is off by default. When enabled for NFL, one extra example is
-  added for each team with at least three playoff victories. For NCAA the
-  class-dependent multiplicities are used. MLB does not support smoothing.
-  The selected training and evaluation settings are saved in the model manifest.
+- Training smoothing defaults to off; evaluation smoothing defaults to on.
+  Request fields override each default independently. When enabled, configured
+  sport-specific class multiplicities duplicate examples; MLB has no configured
+  multiplicities and is unchanged. Both choices are saved in the model manifest.
 - NCAA training and evaluation use only each year's tournament participants.
   Unmatched participants are excluded for the affected year with a warning
   about possible missing aliases or season rows. NCAA tournament inference
@@ -352,8 +387,7 @@ data loading, evaluation, and model persistence where applicable; cumulative
 time sums attempted iteration durations and excludes time spent waiting in the
 batch queue.
 
-**Batch summary.** At the end the server logs a multiline summary and records
-the counts in the batch completion event:
+**Batch summary.** At the end the server logs a multiline summary:
 
 - `trained` counts returned results that reached the training error target,
   including saved networks and those rejected by evaluation.
@@ -378,11 +412,10 @@ evaluation accuracy across returned, evaluated networks, including those not
 saved because they missed the evaluation threshold. The highest and lowest
 include network IDs; when accuracies tie, the first iteration wins. Networks
 without evaluation metrics are excluded, and all four values are unavailable
-when there are no evaluations. The completion event reports `evaluatedNetworks`,
-`highestAccuracy` and `lowestAccuracy` objects containing `networkId` and
-`accuracy`, and `meanAccuracy` and `medianAccuracy`; event accuracies are
-fractions from 0 to 1, while the log displays percentages. An unsaved network
-ID is not a saved model.
+when there are no evaluations. The summary reports `evaluatedNetworks`, `highestAccuracy` and `lowestAccuracy`
+with the network ID and accuracy, plus `meanAccuracy` and `medianAccuracy`.
+Accuracy values are fractions from 0 to 1, while the log displays percentages.
+An unsaved network ID is not a saved model.
 
 **Simulations.** See [Tournament simulations](#tournament-simulations): a
 summary of dropped networks is logged first, then one progress line per
@@ -455,15 +488,28 @@ server:
     <year>-Team-Fielding.csv
     playoff-results.csv
   NFL/data/<year>/
-    <year>-Team-Offense.csv
-    <year>-Team-Defense.csv
-    <year>-<year+1>-tournament_result.csv
+    Team-Offense.csv
+    Team-Defense.csv
+    tournament_result.csv
+    games_<team-abbreviation>.json
+  CFB/data/<year>/
+    Offense.csv
+    Defense.csv
+    SpecialTeams.csv
+    playoff_results.csv
+  NBA/data/<year>/
+    Team-Stats.csv
+    Opponent-Stats.csv
+    Advanced-Stats.csv
+    Playoff-Participant-ALL.csv
+    games_<team-abbreviation>.json
 ```
 
 Provide files for every requested training and evaluation year. The sample
-requests list their training and evaluation years in the request JSON. NFL
-season years are 2009–2023 and participant years are 2009–2022; NFL ranking
-years 2009 and 2021–2023 are exposed when their season files are usable.
+requests list their training and evaluation years in the request JSON. NCAA,
+MLB, and CFB use schema-defined year lists; NBA and NFL enumerate numeric
+season directories. Training/tournament year endpoints report only years whose
+required files and participant joins are usable.
 
 Start the app in one terminal:
 
@@ -512,7 +558,7 @@ to standard output; pass `--base-url` to use a different server. The completion
 message reports the networks actually used, taken from the response's
 `X-Networks-Used` header, out of the number requested.
 
-A saved network is skipped (with a warning event) for a simulation when the
+A saved network is skipped (with a warning log) for a simulation when the
 tournament year is one of its training or evaluation years, or when those years
 overlap or are missing from its manifest. This is decided from each network's
 `{id}.json` metadata before any model is loaded. A single summary reports the
@@ -522,9 +568,9 @@ request fails with a "no valid networks available" message.
 The batch endpoint responds with `202 Accepted` and a `batchTrainingRunId`
 after the work is accepted; training continues in the server. By default, the
 batch client prints the response and returns immediately. Use `--wait` to poll
-management events until the run finishes; in this mode it exits unsuccessfully
+`/status` until the run finishes; in this mode it exits unsuccessfully
 if the batch fails, is cancelled, or the timeout expires. `--timeout` sets the
-deadline in seconds, and `--poll-interval` controls event checks while waiting.
+deadline in seconds, and `--poll-interval` controls status checks while waiting.
 Use `--port` to set the server port separately; it overrides any port in
 `--base-url`. Adjust the sample request for the intended workload.
 
@@ -574,12 +620,14 @@ return `400`.
 **Training phase.** Every `networkEvaluationIndex` epochs (and at the final
 epoch) the network is scored on the **training data only**. Training stops as
 soon as `training_error` (`1 − macro recall` on the training data) is below
-`maxNetworkError`, or after `maxNumberOfTrainingEpochs`. The evaluation years
-are not read or scored during this phase. The server terminal prints a
-`Training progress` line every `reportingInterval` epochs and when training
-stops. `reportingInterval` is an optional positive integer; if omitted, a line
-prints at every 10% of `maxNumberOfTrainingEpochs` (every epoch when there are
-fewer than ten). It only controls printing, never stopping. Each line shows:
+`maxNetworkError`, or after `maxNumberOfTrainingEpochs`. Evaluation data is
+loaded and transformed before the epoch loop, but it is not used for training
+or scored during this phase. At `DEBUG` logging, the server emits
+`Training progress` lines at reporting intervals and training checks.
+`reportingInterval` is an optional positive integer; if omitted, a line is
+eligible at every 10% of `maxNumberOfTrainingEpochs` (every epoch when there
+are fewer than ten). It only controls reporting, never stopping. Each line
+shows:
 
 - `training_loss`: Keras's cross-entropy loss for the latest epoch (not a
   percentage).

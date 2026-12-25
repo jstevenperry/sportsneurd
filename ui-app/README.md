@@ -10,7 +10,9 @@ Run the manager and its workers only on a trusted network. Their status, metrics
 
 The ANALYTICS list shows, for the selected sport, the saved network counts from `GET /{sport}/networks/summary`. It uses the lowest SportsNeurd port found by the scan. It shows a message when no SportsNeurd process is running. It refreshes the summary after the interval chosen in the Refresh interval dropdown (10 to 120 seconds, default 90 seconds). A spinner in the heading shows when a request is in progress without blocking the page. The last summary stays available when you navigate away and return during the same page session; if it is due for refresh, it remains visible while the request runs. A failed refresh shows an error and keeps the last summary.
 
-In PREDICTIONS, recent games mark incorrect picks. When game odds are available, **BOOK WRONG** marks games where both SportsNeurd and the bookmaker picked incorrectly, and **NEURD ALERT** marks correctly predicted upsets. The downloaded HTML includes these flags and the upcoming-game flags.
+In PREDICTIONS, select a sport and run a simulation for the current schedule. The lookback defaults to seven days. The view shows recent final games and upcoming games with team odds, network scores, and predicted winners. A run and its results remain available when switching views within the current page session.
+
+Recent games mark incorrect picks. When game odds are available, **BOOK WRONG** marks games where both SportsNeurd and the bookmaker picked incorrectly, and **NEURD ALERT** marks correctly predicted upsets. Upcoming games mark predicted upsets and road wins. **Download Results** creates WordPress block HTML with the game flags and bookmaker links when available.
 
 ## Configuration
 
@@ -23,7 +25,7 @@ Set these environment variables (for example in `.env.local`). All are optional.
 | `NEXT_PUBLIC_SPORTSNEURD_PORT_END` | `8400` | Last port in the scan range (inclusive). |
 | `NEXT_PUBLIC_SPORTSNEURD_POLL_INTERVAL_MS` | `2000` | Delay between scans. |
 | `NEXT_PUBLIC_SPORTSNEURD_PORT_TIMEOUT_MS` | `500` | Per-port timeout for the `/status` probe. |
-| `NEXT_PUBLIC_SPORTSNEURD_SPORTS` | `mlb,nfl,ncaabb` | Comma-separated sports offered in the run form. |
+| `NEXT_PUBLIC_SPORTSNEURD_SPORTS` | `mlb,nfl,ncaabb,cfb,nba` | Comma-separated sports offered in PREDICTIONS, ANALYTICS, and the run form. |
 
 The app runs on `http://localhost:3000`, which the backend allows by default.
 
