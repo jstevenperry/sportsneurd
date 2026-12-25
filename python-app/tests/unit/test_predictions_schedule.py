@@ -210,6 +210,37 @@ def test_bookmaker_and_outcome_links_are_kept_when_present(data_root: Path) -> N
     }
 
 
+@pytest.mark.parametrize("snapshot_day", ["20261025", "20261020"])
+def test_schedule_uses_snapshots_from_before_the_odds_cutoff(
+    data_root: Path, snapshot_day: str
+) -> None:
+    _season_2026(data_root)
+    recent = _odds_event(
+        "2026-10-25T23:00:00Z", "Boston Celtics", "Miami Heat", -124, 104
+    )
+    recent["bookmakers"][0]["markets"].append(
+        {
+            "key": "spreads",
+            "outcomes": [
+                {"name": "Boston Celtics", "point": -5.5},
+                {"name": "Miami Heat", "point": 5.5},
+            ],
+        }
+    )
+    upcoming = _odds_event(
+        "2026-11-01T23:00:00Z", "Boston Celtics", "Chicago Bulls", -130, 110
+    )
+    _write_odds(data_root, snapshot_day, [recent, upcoming])
+
+    schedule = predictions_source(
+        lambda sport: str(data_root), {}, today=lambda: date(2026, 10, 27)
+    )("NBA", 2)
+
+    assert schedule["recent"][0]["h2h"] == {"home": -124, "away": 104}
+    assert schedule["recent"][0]["spreads"] == {"home": -5.5, "away": 5.5}
+    assert schedule["upcoming"][0]["h2h"] == {"home": -130, "away": 110}
+
+
 def test_schedule_loads_newest_available_spreads_independently_of_h2h(
     data_root: Path,
 ) -> None:

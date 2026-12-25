@@ -38,8 +38,8 @@ def predictions_source(
         normalize = canonical_team.get(sport.upper(), _identity)
         sport_data = Path(data_root(sport))
         current = today()
-        since = current - timedelta(days=max(lookback_days - 1, 0))
-        h2h, spreads = _load_odds(sport_data / "odds", normalize, since)
+        # A game's latest available odds may have been saved before the lookback.
+        h2h, spreads = _load_odds(sport_data / "odds", normalize, None)
         return load_schedule(
             sport_data, current, lookback_days, normalize, h2h, spreads
         )

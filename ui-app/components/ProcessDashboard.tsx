@@ -6,7 +6,7 @@ import { workerDescription } from "@/lib/status-client";
 import type { FetchLike, Responder } from "@/lib/types";
 
 const POLL_INTERVAL_OPTIONS_MS = [2000, 5000, 10000, 20000, 30000];
-const CPU_GAUGE_MAX = 500;
+const CPU_GAUGE_MAX = 300;
 
 const SEGMENTS = [
   { name: "a", points: "8,2 34,2 30,7 12,7" },
@@ -241,7 +241,7 @@ function ProcessCard({
 export function ProcessDashboard({
   manager, responders, baseUrl, fetchImpl = fetch,
 }: ProcessDashboardProps) {
-  const [refreshIntervalMs, setRefreshIntervalMs] = useState(10000);
+  const [refreshIntervalMs, setRefreshIntervalMs] = useState(2000);
   const workers = responders.filter(
     (item): item is ProcessResponder => item.kind === "sportsneurd" &&
       item.status.role === "worker" && !!manager.status.managerId &&

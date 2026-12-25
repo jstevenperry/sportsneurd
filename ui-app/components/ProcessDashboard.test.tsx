@@ -18,7 +18,7 @@ const worker: Responder = {
 };
 
 describe("ProcessDashboard", () => {
-  it("defaults to ten seconds and polls at the selected interval", async () => {
+  it("defaults to two seconds and polls at the selected interval", async () => {
     vi.useFakeTimers();
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
       cpuSeconds: 1, sampledAt: 1, cpuCount: 4, memoryBytes: 512,
@@ -30,18 +30,18 @@ describe("ProcessDashboard", () => {
     expect(dropdown.closest(".process-dashboard-heading")).toBe(
       screen.getByRole("heading", { name: "Process statistics" }).parentElement,
     );
-    expect(dropdown.value).toBe("10000");
+    expect(dropdown.value).toBe("2000");
     expect(Array.from(dropdown.options, (option) => option.value)).toEqual(["2000", "5000", "10000", "20000", "30000"]);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    await act(async () => { await vi.advanceTimersByTimeAsync(9999); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1999); });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
-    fireEvent.change(dropdown, { target: { value: "2000" } });
+    fireEvent.change(dropdown, { target: { value: "5000" } });
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(fetchImpl).toHaveBeenCalledTimes(3);
-    await act(async () => { await vi.advanceTimersByTimeAsync(1999); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(4999); });
     expect(fetchImpl).toHaveBeenCalledTimes(3);
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(fetchImpl).toHaveBeenCalledTimes(4);
@@ -79,17 +79,17 @@ describe("ProcessDashboard", () => {
     expect(screen.queryByRole("region", { name: /8289/ })).toBeNull();
     expect(within(card).getByRole("img", { name: "CPU: —" }).querySelector(".process-gauge-needle")).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(within(card).getByText("CPU 100.0%")).toBeTruthy();
     expect(within(card).getByText("MEMORY 12.5%")).toBeTruthy();
     const cpuGauge = within(card).getByRole("img", { name: "CPU: 100.0%" });
     const memoryGauge = within(card).getByRole("img", { name: "Memory: 12.5%" });
     expect(cpuGauge.parentElement?.querySelector(".pill-label")).toBeNull();
     expect(memoryGauge.parentElement?.querySelector(".pill-label")).toBeNull();
-    expect(cpuGauge.querySelector(".process-gauge-needle")?.getAttribute("transform")).toBe("rotate(-54 60 65)");
+    expect(Number.parseFloat(cpuGauge.querySelector(".process-gauge-needle")?.getAttribute("transform")?.slice(7) ?? "")).toBeCloseTo(-30);
     expect(memoryGauge.querySelector(".process-gauge-needle")?.getAttribute("transform")).toBe("rotate(-67.5 60 65)");
     expect(cpuGauge.querySelectorAll(".process-gauge-tick")).toHaveLength(11);
-    expect(Array.from(cpuGauge.querySelectorAll(".process-gauge-mark"), (mark) => mark.textContent)).toEqual(["0", "100", "200", "300", "400", "500"]);
+    expect(Array.from(cpuGauge.querySelectorAll(".process-gauge-mark"), (mark) => mark.textContent)).toEqual(["0", "60", "120", "180", "240", "300"]);
     expect(Array.from(memoryGauge.querySelectorAll(".process-gauge-mark"), (mark) => mark.textContent)).toEqual(["0", "20", "40", "60", "80", "100"]);
     expect(cpuGauge.querySelector(".process-gauge-hub")).toBeTruthy();
     const memoryReadout = within(card).getByRole("img", { name: "1024.0 MiB" });
@@ -103,44 +103,44 @@ describe("ProcessDashboard", () => {
     expect(within(card).getByRole("img", { name: "00:02:06" })).toBeTruthy();
   });
 
-  it("shows CPU use above 100% on a 500% scale", async () => {
+  it("shows CPU use above 100% on a 300% scale", async () => {
     vi.useFakeTimers();
     const first = { cpuSeconds: 1, sampledAt: 1, cpuCount: 4, memoryBytes: 512, systemMemoryBytes: 1024, threads: 2, uptimeSeconds: 30 };
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify(first)))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ ...first, cpuSeconds: 7, sampledAt: 3 })));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...first, cpuSeconds: 5, sampledAt: 3 })));
     render(<ProcessDashboard manager={manager} responders={[manager]} baseUrl="http://localhost" fetchImpl={fetchImpl} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
-    const gauge = screen.getByRole("img", { name: "CPU: 300.0%" });
-    expect(gauge.querySelector(".process-gauge-needle")?.getAttribute("transform")).toBe("rotate(18 60 65)");
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    const gauge = screen.getByRole("img", { name: "CPU: 200.0%" });
+    expect(Number.parseFloat(gauge.querySelector(".process-gauge-needle")?.getAttribute("transform")?.slice(7) ?? "")).toBeCloseTo(30);
   });
 
-  it("warns at 500%, preserves higher readings, and clears the warning below the limit", async () => {
+  it("warns at 300%, preserves higher readings, and clears the warning below the limit", async () => {
     vi.useFakeTimers();
     const first = { cpuSeconds: 0, sampledAt: 0, cpuCount: 12, memoryBytes: 1024, systemMemoryBytes: 1024, threads: 2, uptimeSeconds: 30 };
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify(first)))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ ...first, cpuSeconds: 4.99, sampledAt: 1 })))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ ...first, cpuSeconds: 9.99, sampledAt: 2 })))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ ...first, cpuSeconds: 16.49, sampledAt: 3 })))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ ...first, cpuSeconds: 20.49, sampledAt: 4 })));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...first, cpuSeconds: 2, sampledAt: 1 })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...first, cpuSeconds: 5, sampledAt: 2 })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...first, cpuSeconds: 10, sampledAt: 3 })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...first, cpuSeconds: 12, sampledAt: 4 })));
     render(<ProcessDashboard manager={manager} responders={[manager]} baseUrl="http://localhost" fetchImpl={fetchImpl} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(screen.getByRole("img", { name: "CPU: —" }).closest(".process-gauge")?.classList.contains("process-gauge-limit")).toBe(false);
-    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
-    expect(screen.getByRole("img", { name: "CPU: 499.0%" }).closest(".process-gauge")?.classList.contains("process-gauge-limit")).toBe(false);
-    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
-    const atLimit = screen.getByRole("img", { name: "CPU: 500.0%" });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(screen.getByRole("img", { name: "CPU: 200.0%" }).closest(".process-gauge")?.classList.contains("process-gauge-limit")).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    const atLimit = screen.getByRole("img", { name: "CPU: 300.0%" });
     expect(atLimit.closest(".process-gauge")?.classList.contains("process-gauge-limit")).toBe(true);
     expect(atLimit.querySelector(".process-gauge-needle")?.getAttribute("transform")).toBe("rotate(90 60 65)");
     expect(screen.getByRole("img", { name: "Memory: 100.0%" }).closest(".process-gauge")?.classList.contains("process-gauge-limit")).toBe(false);
-    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
-    const aboveLimit = screen.getByRole("img", { name: "CPU: 650.0%" });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    const aboveLimit = screen.getByRole("img", { name: "CPU: 500.0%" });
     expect(aboveLimit.closest(".process-gauge")?.classList.contains("process-gauge-limit")).toBe(true);
     expect(aboveLimit.querySelector(".process-gauge-needle")?.getAttribute("transform")).toBe("rotate(90 60 65)");
-    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
-    expect(screen.getByRole("img", { name: "CPU: 400.0%" }).closest(".process-gauge")?.classList.contains("process-gauge-limit")).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(screen.getByRole("img", { name: "CPU: 200.0%" }).closest(".process-gauge")?.classList.contains("process-gauge-limit")).toBe(false);
   });
 
   it("shows a seven-segment thread count between the gauges and updates all digits", async () => {
@@ -173,7 +173,7 @@ describe("ProcessDashboard", () => {
     expect(digits.map((digit) =>
       Array.from(digit.querySelectorAll(".segment-on"), (segment) => segment.getAttribute("data-segment")).join(""),
     )).toEqual(["bc", "abdeg", "abcdef"]);
-    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(screen.getByRole("img", { name: "2.0 MiB" })).toBeTruthy();
     const updated = screen.getByRole("img", { name: "42 threads" });
     expect(Array.from(updated.querySelectorAll("[data-digit]"), (digit) => digit.getAttribute("data-digit"))).toEqual(["4", "2"]);
