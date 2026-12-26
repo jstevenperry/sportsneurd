@@ -52,7 +52,6 @@ from sportsneurd.application.evaluation import EvaluationService
 from sportsneurd.application.odds_download import OddsDownloadService
 from sportsneurd.application.odds_scheduler import (
     OddsDownloadRun,
-    odds_interval_hours_from_env,
     odds_run_times,
 )
 from sportsneurd.application.predictions import predictions_source
@@ -221,7 +220,7 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     lifecycle = (
         WorkerLifecycle(
             dependencies.status or process_status(),
-            settings.worker_idle_hours * 3600,
+            settings.worker_idle_minutes * 60,
             startup="SPORTSNEURD_WORKER_SOCKET_FD" in os.environ,
             lease_seconds=settings.worker_lease_seconds,
             extra_activity=getattr(dependencies.batch, "activity", None),
@@ -558,7 +557,7 @@ def create_application() -> FastAPI:
         daily_jobs.append(
             SlotJob(
                 "odds",
-                odds_run_times(odds_interval_hours_from_env(os.environ)),
+                odds_run_times(),
                 OddsDownloadRun(odds, settings.odds_schedule_sports),
             )
         )

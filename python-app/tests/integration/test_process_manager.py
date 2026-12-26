@@ -69,7 +69,7 @@ def test_real_worker_start_reuse_logs_and_idle_exit(tmp_path: Path) -> None:
         resource_root=tmp_path,
         port_start=port,
         port_end=port,
-        worker_idle_hours=0.0003,
+        worker_idle_minutes=0.018,
         worker_lease_seconds=10,
     )
     manager = ProcessManager(settings)

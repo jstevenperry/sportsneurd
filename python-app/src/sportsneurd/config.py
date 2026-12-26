@@ -19,7 +19,7 @@ class AppSettings(BaseSettings):
         default_factory=lambda: ["http://localhost:3000"]
     )
     resource_root: Path = Path("resources")
-    odds_schedule_sports: list[str] = Field(default_factory=lambda: ["NBA", "NFL"])
+    odds_schedule_sports: list[str] = Field(default_factory=lambda: ["NBA", "NFL", "NCAABB"])
     download_schedule_sports: list[str] = Field(default_factory=lambda: ["NBA", "NFL"])
     performance_threshold: float = Field(default=70.0, ge=0, le=100)
     max_request_body_bytes: int = Field(default=1_048_576, gt=0)
@@ -34,7 +34,7 @@ class AppSettings(BaseSettings):
     smooth_training_data: bool = False
     smooth_evaluation_data: bool = True
     process_manager: bool = False
-    worker_idle_hours: float = Field(default=24, gt=0, allow_inf_nan=False)
+    worker_idle_minutes: float = Field(default=5, gt=0, allow_inf_nan=False)
     worker_lease_seconds: float = Field(default=900, gt=0, allow_inf_nan=False)
 
     @field_validator("training_log_level", "access_log_level", mode="before")

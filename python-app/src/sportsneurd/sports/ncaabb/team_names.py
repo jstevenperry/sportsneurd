@@ -27,9 +27,14 @@ def ncaabb_team_key(sport_data: Path) -> Callable[[str], str]:
     aliases = load_aliases(sport_data / "SeasonData-Alias.csv")
     teams = json.loads((sport_data / "teams.json").read_text(encoding="utf-8"))["data"]
     college_by_name = {team["full_name"]: team["college"] for team in teams}
+    college_by_normalized_name = {
+        normalize_team_name(team["full_name"]): team["college"] for team in teams
+    }
 
     def key(name: str) -> str:
         college = college_by_name.get(name)
+        if college is None:
+            college = college_by_normalized_name.get(normalize_team_name(name))
         if college is None:
             return normalize_team_name(name)
         return canonicalize_team(college, aliases)

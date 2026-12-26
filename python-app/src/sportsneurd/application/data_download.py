@@ -6,6 +6,7 @@ import re
 import threading
 import time
 import uuid
+from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -38,6 +39,9 @@ RATE_LIMIT_BACKOFF_SECONDS = 0.5
 RATE_LIMITED_REQUEST_INTERVAL_SECONDS = 1.25
 TRANSPORT_BACKOFF_SECONDS = 2.0
 NO_DATA_FILE = "NO_DATA"
+NO_DATA_LOG_FILE = "NO_DATA.log"
+NO_DATA_LOG_MESSAGE = "All responses were empty, applying NO_DATA tag"
+JOB_LOG_TAIL_LINES = 100
 ALL_SEASONS_TOKEN = "ALL"
 ALL_SEASONS_FIRST_YEAR = 2000
 MIN_SEASON_YEAR = 1900
@@ -59,8 +63,6 @@ class _SportRules:
     team_filter: Callable[[dict[str, Any]], bool] | None = None
     # Opponent abbreviations may be null even when the sport requires one.
     nullable_opponent_abbreviation: bool = False
-    # Keep only games whose home and visitor teams are both in the downloaded team list.
-    limit_games_to_listed_teams: bool = False
 
 
 def _is_ncaabb_download_team(item: dict[str, Any]) -> bool:
@@ -104,7 +106,6 @@ _NCAABB_RULES = _SportRules(
     ),
     requires_postseason=False,
     team_filter=_is_ncaabb_download_team,
-    limit_games_to_listed_teams=True,
 )
 
 
@@ -189,6 +190,18 @@ def parse_seasons(raw: str, today: date) -> list[int]:
     return seasons
 
 
+class _JobLogTailHandler(logging.Handler):
+    """Keeps the most recent formatted log lines for one download job."""
+
+    def __init__(self, tail: deque[str]) -> None:
+        super().__init__(level=logging.INFO)
+        self._tail = tail
+        self.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self._tail.append(self.format(record))
+
+
 @dataclass
 class DownloadJob:
     job_id: str
@@ -206,6 +219,9 @@ class DownloadJob:
     progress_total: int = 0
     _cancel: threading.Event = field(default_factory=threading.Event, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _log_tail: deque[str] = field(
+        default_factory=lambda: deque(maxlen=JOB_LOG_TAIL_LINES), repr=False
+    )
 
     def to_dict(self) -> dict[str, object]:
         with self._lock:
@@ -332,6 +348,8 @@ class DownloadService:
 
     def _run(self, job: DownloadJob) -> None:
         job.started_at = self._clock()
+        log_handler = _JobLogTailHandler(job._log_tail)
+        logger.addHandler(log_handler)
         logger.info(
             "download job %s started sport=%s seasons=%s",
             job.job_id,
@@ -369,6 +387,7 @@ class DownloadService:
             logger.exception("download job %s failed unexpectedly", job.job_id)
         finally:
             client.close()
+            logger.removeHandler(log_handler)
             with job._lock:
                 job.finished_at = self._clock()
                 job.elapsed_seconds = job.finished_at - job.started_at
@@ -480,10 +499,6 @@ class DownloadService:
                     )
                 continue
             payload, raw_content = _check_games(fetched, season, abbreviation, rules)
-            if rules.limit_games_to_listed_teams:
-                payload, raw_content = _limit_games_to_teams(
-                    payload, {team_id for team_id, _ in teams}
-                )
             if not payload["data"]:
                 logger.info(
                     "no games returned season=%d team_id=%d abbreviation=%s",
@@ -521,6 +536,8 @@ class DownloadService:
                 season_dir / NO_DATA_FILE,
                 f"No game data returned by provider for season {season}.\n".encode(),
             )
+            log_text = NO_DATA_LOG_MESSAGE + "\n" + "\n".join(job._log_tail) + "\n"
+            _write_atomic(season_dir / NO_DATA_LOG_FILE, log_text.encode())
             logger.info(
                 "no games for any team; wrote %s season=%d", NO_DATA_FILE, season
             )
@@ -781,21 +798,6 @@ def _apply_team_filter(
     ]
     filtered = {"data": kept}
     return filtered, json.dumps(filtered).encode()
-
-
-def _limit_games_to_teams(
-    payload: dict[str, Any], team_ids: set[int]
-) -> tuple[dict[str, Any], bytes | None]:
-    """Drop games with a team outside team_ids, re-encoding stored bytes if any drop."""
-    kept = [
-        game
-        for game in payload["data"]
-        if game["home_team"]["id"] in team_ids
-        and game["visitor_team"]["id"] in team_ids
-    ]
-    if len(kept) == len(payload["data"]):
-        return payload, None
-    return {**payload, "data": kept}, None
 
 
 def _check_games(

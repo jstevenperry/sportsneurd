@@ -1,5 +1,6 @@
 """Unit tests for multi-season and ALL balldontlie download runs."""
 
+import logging
 import threading
 from collections.abc import Callable
 from datetime import date
@@ -191,8 +192,9 @@ def test_runs_each_season_in_order_and_writes_per_season_folders(
 
 
 def test_empty_season_response_writes_no_data_marker_and_succeeds(
-    tmp_path: Path,
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level(logging.INFO, logger="sportsneurd.application.data_download")
     calls: list[str] = []
     handler = season_handler(
         ["BUF"],
@@ -209,6 +211,9 @@ def test_empty_season_response_writes_no_data_marker_and_succeeds(
     season_dir = tmp_path / "NFL" / "data" / "2008"
     assert not (season_dir / "games_BUF.json").exists()
     assert (season_dir / "NO_DATA").is_file()
+    log_lines = (season_dir / "NO_DATA.log").read_text().splitlines()
+    assert log_lines[0].endswith("All responses were empty, applying NO_DATA tag")
+    assert any("download job" in line and "started" in line for line in log_lines[1:])
 
 
 def test_empty_team_is_skipped_while_other_teams_write_data(tmp_path: Path) -> None:

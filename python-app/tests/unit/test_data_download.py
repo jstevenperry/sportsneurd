@@ -17,7 +17,6 @@ from sportsneurd.adapters.balldontlie import RequestThrottle
 from sportsneurd.application.data_download import (
     _NBA_RULES,
     RATE_LIMIT_MAX_ATTEMPTS,
-    RATE_LIMITED_REQUEST_INTERVAL_SECONDS,
     TRANSPORT_BACKOFF_SECONDS,
     ActiveDownloadJobError,
     DownloadService,
@@ -1400,29 +1399,14 @@ def test_ncaabb_game_against_null_abbreviation_opponent_is_kept(tmp_path: Path) 
     assert snapshot["state"] == "succeeded"
 
 
-def test_ncaabb_drops_games_against_teams_outside_d1(tmp_path: Path) -> None:
+def test_ncaabb_keeps_games_against_teams_outside_download_list(tmp_path: Path) -> None:
     clock = FakeClock()
     recorder = Recorder()
-    abbreviations = {1: "DUKE", 2: "UNC"}
-
-    def games(request: httpx.Request) -> httpx.Response:
-        team_id = team_id_of(request)
-        body = ncaabb_games_body(
-            season=2008, team_abbr=abbreviations[team_id], team_id=team_id
-        )
-        other = 3 - team_id
-        body["data"][0]["visitor_team"] = ncaabb_team(other, abbreviations[other])
-        non_d1_game = json.loads(json.dumps(body["data"][0]))
-        non_d1_game["id"] = 999
-        non_d1_game["visitor_team"] = ncaabb_team(500, "OPP")
-        body["data"].append(non_d1_game)
-        return json_response(body)
-
+    games_body = ncaabb_games_body(season=2008, team_abbr="DUKE", team_id=1)
+    games_body["data"][0]["visitor_team"] = ncaabb_team(500, "OPP")
     handler = router(
-        lambda: json_response(
-            {"data": [ncaabb_team(1, "DUKE"), ncaabb_team(2, "UNC")]}
-        ),
-        games,
+        lambda: json_response({"data": [ncaabb_team(1, "DUKE")]}),
+        lambda request: json_response(games_body),
         recorder,
         clock,
     )

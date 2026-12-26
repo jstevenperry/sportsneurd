@@ -132,8 +132,8 @@ class ProcessManager:
                     "SPORTSNEURD_WORKER_SOCKET_FD": str(sock.fileno()),
                     "SPORTSNEURD_WORKER_LOG_FD": str(log.fileno()),
                     "SPORTSNEURD_RESOURCE_ROOT": str(self.settings.resource_root),
-                    "SPORTSNEURD_WORKER_IDLE_HOURS": str(
-                        self.settings.worker_idle_hours
+                    "SPORTSNEURD_WORKER_IDLE_MINUTES": str(
+                        self.settings.worker_idle_minutes
                     ),
                     "SPORTSNEURD_WORKER_LEASE_SECONDS": str(
                         self.settings.worker_lease_seconds

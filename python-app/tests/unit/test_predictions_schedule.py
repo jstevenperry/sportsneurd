@@ -683,3 +683,32 @@ def test_ncaabb_schedule_names_come_from_college_through_aliases(tmp_path: Path)
 
     row = schedule["upcoming"][0]
     assert (row["homeTeam"], row["awayTeam"]) == ("Pacific", "Nevada-Las Vegas")
+
+
+def test_ncaabb_odds_abbreviation_not_in_teams_json_matches_bdl_college(tmp_path: Path):
+    from sportsneurd.sports.ncaabb.team_names import ncaabb_team_key
+
+    (tmp_path / "teams.json").write_text(
+        json.dumps(
+            {
+                "data": [
+                    {
+                        "full_name": "Florida State Seminoles",
+                        "college": "Florida State",
+                    },
+                    {
+                        "full_name": "San Diego State Aztecs",
+                        "college": "San Diego State",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "SeasonData-Alias.csv").write_text("name,alias\n", encoding="utf-8")
+    key = ncaabb_team_key(tmp_path)
+
+    assert key("Florida St Seminoles") == "Florida State"
+    assert key("Florida State Seminoles") == "Florida State"
+    assert key("San Diego St. Aztecs") == "San Diego State"
+    assert key("San Diego State Aztecs") == "San Diego State"
