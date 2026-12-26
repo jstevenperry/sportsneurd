@@ -21,7 +21,7 @@ ODDS_SPORTS_FILE_NAME = "TheOddsAPI_Sports.json"
 ODDS_REQUEST_TIMEOUT_SECONDS = 30.0
 ODDS_REQUEST_PARAMS = {
     "regions": "us",
-    "markets": "h2h",
+    "markets": "h2h,spreads",
     "bookmakers": "draftkings",
     "oddsFormat": "american",
     "dateFormat": "iso",
@@ -116,9 +116,15 @@ class OddsDownloadService:
         _, events = self._get(f"/v4/sports/{odds_key}/odds", dict(ODDS_REQUEST_PARAMS))
         latest = self._latest_odds_path(code)
         if latest is not None:
-            current = latest_update(_parse_list(latest.read_bytes(), latest.name))
+            existing = _parse_list(latest.read_bytes(), latest.name)
+            current = latest_update(existing)
             incoming = latest_update(events)
-            if current is not None and (incoming is None or incoming <= current):
+            new_spreads = _spread_events(events) - _spread_events(existing)
+            if current is not None and (
+                incoming is None
+                or incoming < current
+                or (incoming == current and not new_spreads)
+            ):
                 return Outcome.COMPLETED, (
                     f"Kept existing odds file {latest.name}; the response is not newer."
                 )
@@ -190,6 +196,18 @@ def _parse_list(raw: bytes, source: str) -> list[Any]:
     if not isinstance(parsed, list):
         raise OddsApiError(f"{source} is not a JSON list")
     return parsed
+
+
+def _spread_events(events: list[Any]) -> set[str]:
+    return {
+        event["id"]
+        for event in events
+        if isinstance(event, dict) and isinstance(event.get("id"), str)
+        for bookmaker in event.get("bookmakers") or []
+        if isinstance(bookmaker, dict) and bookmaker.get("key") == "draftkings"
+        for market in bookmaker.get("markets") or []
+        if isinstance(market, dict) and market.get("key") == "spreads"
+    }
 
 
 def latest_update(node: Any) -> datetime | None:

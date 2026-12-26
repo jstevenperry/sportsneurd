@@ -49,6 +49,7 @@ export async function startDownload(
   sport: string,
   seasons: string[],
   fetchImpl: FetchLike = fetch,
+  leaseId?: string,
 ): Promise<DownloadStartResult> {
   const params = new URLSearchParams({
     sport,
@@ -58,6 +59,7 @@ export async function startDownload(
   try {
     response = await fetchImpl(`${baseUrl}:${port}/admin/downloads?${params}`, {
       method: "POST",
+      ...(leaseId ? { headers: { "X-Worker-Lease": leaseId } } : {}),
     });
   } catch {
     return { ok: false, message: `Could not reach SportsNeurd on port ${port}.` };
@@ -69,6 +71,8 @@ export async function startDownload(
   const message =
     isRecord(body) && typeof body.message === "string"
       ? body.message
+      : isRecord(body) && typeof body.detail === "string"
+        ? body.detail
       : `Download failed with status ${response.status}.`;
   return { ok: false, message };
 }
@@ -82,12 +86,14 @@ export async function startOddsDownload(
   port: number,
   sport: string,
   fetchImpl: FetchLike = fetch,
+  leaseId?: string,
 ): Promise<OddsDownloadResult> {
   const params = new URLSearchParams({ sport });
   let response: Response;
   try {
     response = await fetchImpl(`${baseUrl}:${port}/admin/odds/downloads?${params}`, {
       method: "POST",
+      ...(leaseId ? { headers: { "X-Worker-Lease": leaseId } } : {}),
     });
   } catch {
     return { ok: false, message: `Could not reach SportsNeurd on port ${port}.` };
@@ -103,6 +109,8 @@ export async function startOddsDownload(
   const message =
     isRecord(body) && typeof body.message === "string"
       ? body.message
+      : isRecord(body) && typeof body.detail === "string"
+        ? body.detail
       : `Odds download failed with status ${response.status}.`;
   return { ok: false, message };
 }

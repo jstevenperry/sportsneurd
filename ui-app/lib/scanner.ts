@@ -38,6 +38,7 @@ export async function findFreeSportsneurdPort(
   const free = responders.find(
     (responder) =>
       responder.kind === "sportsneurd" &&
+      responder.status.role !== "manager" &&
       !reserved.has(responder.port) &&
       responder.status.runs.every((run) => run.state !== "RUNNING"),
   );

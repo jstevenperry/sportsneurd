@@ -117,6 +117,13 @@ describe("startRun", () => {
     });
   });
 
+  it("reports a worker lease rejection", async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ detail: "worker lease expired" }), { status: 409 }));
+    const result = await startRun({ ...base, runType: "SIMULATION", leaseId: "lease-1", fetchImpl });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.message).toBe("worker lease expired");
+  });
+
   it("treats a 200 for batch training (expects 202) as a failure", async () => {
     const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 }));
 

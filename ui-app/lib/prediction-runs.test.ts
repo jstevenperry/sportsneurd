@@ -32,7 +32,7 @@ function deferred<T>() {
 
 function fakeApi(overrides: Partial<PredictionApi> = {}): PredictionApi {
   return {
-    findFreeSportsneurdPort: async () => 8287,
+    acquireTarget: async () => ({ port: 8287, renew: async () => {}, release: async () => {} }),
     fetchSchedule: async () => schedule,
     startRun: async () => ({ ok: true, status: 200, contentType: "text/csv", text: "csv" }),
     parseRankingCsv: () => ranking,
@@ -54,7 +54,7 @@ describe("prediction runs", () => {
       "NFL",
       input,
       fakeApi({
-        findFreeSportsneurdPort: async () => 8288,
+        acquireTarget: async () => ({ port: 8288, renew: async () => {}, release: async () => {} }),
         fetchSchedule: async (args) => {
           ports.push(args.port);
           return schedule;
@@ -72,7 +72,7 @@ describe("prediction runs", () => {
 
   it("reports NO FREE PROCESS when no SportsNeurd process is free", async () => {
     const fetchSchedule = vi.fn(async () => schedule);
-    await runPrediction("NFL", input, fakeApi({ findFreeSportsneurdPort: async () => null, fetchSchedule }));
+    await runPrediction("NFL", input, fakeApi({ acquireTarget: async () => null, fetchSchedule }));
 
     expect(fetchSchedule).not.toHaveBeenCalled();
     expect(getRunState("NFL")).toMatchObject({
@@ -152,10 +152,10 @@ describe("prediction runs", () => {
     const gate = deferred<{ ok: true; status: number; contentType: string | null; text: string }>();
     const ports: number[] = [];
     const api = fakeApi({
-      findFreeSportsneurdPort: async (_scan, reserved = new Set<number>()) => {
+      acquireTarget: async (_scan, reserved = new Set<number>()) => {
         const port = [8287, 8288].find((candidate) => !reserved.has(candidate)) ?? null;
         if (port !== null) reserved.add(port);
-        return port;
+        return port === null ? null : { port, renew: async () => {}, release: async () => { reserved.delete(port); } };
       },
       startRun: async (request) => {
         ports.push(request.port);
@@ -175,10 +175,10 @@ describe("prediction runs", () => {
   it("releases a process when its prediction finishes", async () => {
     const ports: number[] = [];
     const api = fakeApi({
-      findFreeSportsneurdPort: async (_scan, reserved = new Set<number>()) => {
+      acquireTarget: async (_scan, reserved = new Set<number>()) => {
         const port = [8287, 8288].find((candidate) => !reserved.has(candidate)) ?? null;
         if (port !== null) reserved.add(port);
-        return port;
+        return port === null ? null : { port, renew: async () => {}, release: async () => { reserved.delete(port); } };
       },
       startRun: async (request) => {
         ports.push(request.port);
@@ -190,6 +190,43 @@ describe("prediction runs", () => {
     await runPrediction("NBA", input, api);
 
     expect(ports).toEqual([8287, 8287]);
+  });
+
+  it("uses and releases a managed worker for predictions", async () => {
+    const release = vi.fn(async () => {});
+    const startRun = vi.fn(async () => ({ ok: true as const, status: 200, contentType: "text/csv", text: "csv" }));
+    await runPrediction("NFL", input, fakeApi({
+      acquireTarget: async () => ({ port: 8295, leaseId: "lease-1", renew: async () => {}, release }),
+      startRun,
+    }));
+
+    expect(startRun).toHaveBeenCalledWith(expect.objectContaining({ port: 8295, leaseId: "lease-1" }));
+    expect(release).toHaveBeenCalledOnce();
+    expect(getRunState("NFL").phase).toBe("ready");
+  });
+
+  it("reports a managed worker release failure", async () => {
+    await runPrediction("NFL", input, fakeApi({
+      acquireTarget: async () => ({ port: 8295, renew: async () => {}, release: async () => { throw new Error("release failed"); } }),
+    }));
+
+    expect(getRunState("NFL").error).toContain("release failed");
+  });
+
+  it("does not start a simulation if its worker lease is lost", async () => {
+    const release = vi.fn(async () => {});
+    const startRun = vi.fn(async () => ({ ok: true as const, status: 200, contentType: null, text: "" }));
+    await runPrediction("NFL", input, fakeApi({
+      acquireTarget: async () => ({
+        port: 8295, leaseId: "lease-1", release,
+        renew: async () => { throw new Error("lease expired"); },
+      }),
+      startRun,
+    }));
+
+    expect(startRun).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledOnce();
+    expect(getRunState("NFL").error).toContain("lease expired");
   });
 
   it("ignores a second start for the same sport while a run is in progress", async () => {

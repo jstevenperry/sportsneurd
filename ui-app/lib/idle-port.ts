@@ -5,6 +5,7 @@ export function findIdlePort(responders: Responder[]): number | null {
     .filter(
       (responder) =>
         responder.kind === "sportsneurd" &&
+        responder.status.role !== "manager" && responder.status.role !== "worker" &&
         !responder.status.runs.some((run) => run.state === "RUNNING"),
     )
     .map((responder) => responder.port);

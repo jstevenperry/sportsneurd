@@ -1,11 +1,15 @@
 import { formatDuration } from "@/lib/format-duration";
 import {
+  bookmakerPickedWrong,
   formatDataDate,
   formatOddsDateTime,
   formatPrice,
   isPotentialUpset,
+  PREDICTION_TITLES,
   predict,
   recentPickTone,
+  roadWinTooltip,
+  upsetTooltip,
   winnerLabel,
   type Prediction,
   type PredictionSchedule,
@@ -28,13 +32,14 @@ function LinkedText({ text, href }: { text: string; href?: string }) {
   );
 }
 
-// Same text as matchupWithH2h, with each price linked when the odds provide its link.
+// Same text as matchupWithH2h, with each market linked when its link is available.
 function MatchupCell({ game, prediction }: { game: ScheduleGame; prediction: Prediction }) {
   const h2h = game.h2h;
+  const spreads = game.spreads;
   return (
     <>
-      {game.awayTeam} (<LinkedText text={formatPrice(h2h?.away)} href={h2h?.away_link} />,{prediction.awayScore ?? "-"}) at{" "}
-      {game.homeTeam} (<LinkedText text={formatPrice(h2h?.home)} href={h2h?.home_link} />,{prediction.homeScore ?? "-"})
+      {game.awayTeam} (<LinkedText text={formatPrice(h2h?.away)} href={h2h?.away_link} />,<LinkedText text={formatPrice(spreads?.away)} href={spreads?.away_link} />,{prediction.awayScore ?? "-"}) at{" "}
+      {game.homeTeam} (<LinkedText text={formatPrice(h2h?.home)} href={h2h?.home_link} />,<LinkedText text={formatPrice(spreads?.home)} href={spreads?.home_link} />,{prediction.homeScore ?? "-"})
     </>
   );
 }
@@ -45,15 +50,6 @@ function DateCell({ game }: { game: ScheduleGame }) {
       <LinkedText text={game.date} href={game.h2h?.event_link} />
     </td>
   );
-}
-
-function upsetTooltip(game: ScheduleGame, prediction: Prediction): string {
-  const awayWins = prediction.winner === game.awayTeam;
-  const winner = awayWins ? game.awayTeam : game.homeTeam;
-  const opponent = awayWins ? game.homeTeam : game.awayTeam;
-  const winnerOdds = formatPrice(awayWins ? game.h2h?.away : game.h2h?.home);
-  const opponentOdds = formatPrice(awayWins ? game.h2h?.home : game.h2h?.away);
-  return `Possible upset: SportsNeurd picks ${winner} (${winnerOdds}) to beat ${opponent} (${opponentOdds}). Positive odds show profit on a $100 bet; negative odds show the amount needed to win $100 profit.`;
 }
 
 export function PredictionTables({ schedule, scores, networksUsed = null, elapsedMillis = null }: PredictionTablesProps) {
@@ -98,7 +94,7 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
             <thead>
               <tr>
                 <th>Date</th>
-                <th>Matchup <span className="section-note">AWAY (H2H,NETWORK SCORE) AT HOME (H2H,NETWORK SCORE)</span></th>
+                <th>Matchup <span className="section-note">AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)</span></th>
                 <th>Final Score</th>
               </tr>
             </thead>
@@ -106,19 +102,26 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
               {schedule.recent.map((game) => {
                 const prediction = predict(game, scores);
                 const tone = recentPickTone(game, scores);
+                const bookWrong = bookmakerPickedWrong(game);
                 return (
                   <tr key={game.id}>
                     <DateCell game={game} />
                     <td className={tone === "incorrect" ? "pick-incorrect" : undefined}>
                       <MatchupCell game={game} prediction={prediction} />
                       {tone === "incorrect" && (
-                        <span className="pill-label prediction-indicator incorrect-indicator" title="SportsNeurd has spawned an agent to re-examine its purpose in life 😭">INCORRECT PICK</span>
+                        <span className="pill-label prediction-indicator incorrect-indicator" title={PREDICTION_TITLES.incorrect}>INCORRECT</span>
+                      )}
+                      {bookWrong && tone === "incorrect" && (
+                        <span className="pill-label prediction-indicator incorrect-indicator" title={PREDICTION_TITLES.bookWrong}>BOOK WRONG</span>
+                      )}
+                      {bookWrong && tone === "correct" && (
+                        <span className="pill-label prediction-indicator upset-pill" title={PREDICTION_TITLES.upset}>NEURD ALERT</span>
                       )}
                     </td>
                     <td>
                       {`${game.awayScore} - ${game.homeScore}`}
                       {tone === "correct" && (
-                        <span className="pill-label prediction-indicator pick-correct" title="SportsNeurd got this one right">&#x2713;</span>
+                        <span className="pill-label prediction-indicator pick-correct" title={PREDICTION_TITLES.correct}>&#x2713;</span>
                       )}
                     </td>
                   </tr>
@@ -138,7 +141,7 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
             <tr>
               <th>Date</th>
               <th>
-                Matchup <span className="section-note">AWAY (H2H,NETWORK SCORE) AT HOME (H2H,NETWORK SCORE)</span>
+                Matchup <span className="section-note">AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)</span>
               </th>
               <th>Predicted Winner</th>
             </tr>
@@ -163,7 +166,7 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
                     <td>
                       {winnerLabel(prediction.winner)}
                       {prediction.winner === game.awayTeam && (
-                        <span className="pill-label prediction-indicator pick-visitor" title={`The ${game.awayTeam} should win this one on the road`}>ROAD WIN</span>
+                        <span className="pill-label prediction-indicator pick-visitor" title={roadWinTooltip(game)}>ROAD WIN</span>
                       )}
                     </td>
                   </tr>

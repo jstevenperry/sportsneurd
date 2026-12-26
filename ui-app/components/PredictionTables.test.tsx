@@ -82,7 +82,7 @@ describe("PredictionTables", () => {
     ];
     render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={new Map()} />);
 
-    const legend = screen.getByText("AWAY (H2H,NETWORK SCORE) AT HOME (H2H,NETWORK SCORE)");
+    const legend = screen.getByText("AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)");
     expect(legend.closest("th")?.textContent).toContain("Matchup");
     expect(screen.getByRole("columnheader", { name: "Predicted Winner" })).not.toBeNull();
     expect(legend.classList.contains("section-note")).toBe(true);
@@ -110,7 +110,7 @@ describe("PredictionTables", () => {
     expect(check.textContent).toBe("\u2713");
     expect(check.classList.contains("pick-correct")).toBe(true);
     expect(check.closest("td")).toBe(correct.querySelectorAll("td")[2]);
-    expect(cross.textContent).toBe("INCORRECT PICK");
+    expect(cross.textContent).toBe("INCORRECT");
     expect(cross.classList.contains("incorrect-indicator")).toBe(true);
     expect(cross.closest("td")).toBe(incorrect.querySelectorAll("td")[1]);
     expect(incorrect.querySelectorAll("td")[1].classList.contains("pick-incorrect")).toBe(true);
@@ -124,7 +124,56 @@ describe("PredictionTables", () => {
       )).toBe(true);
     }
     expect(within(noPrediction).queryByTitle("SportsNeurd got this one right")).toBeNull();
-    expect(within(noPrediction).queryByText("INCORRECT PICK")).toBeNull();
+    expect(within(noPrediction).queryByText("INCORRECT")).toBeNull();
+  });
+
+  it("flags a wrong bookmaker pick only when SportsNeurd was also wrong", () => {
+    const recent = [
+      { id: 1, date: "2026-10-21", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 80, awayScore: 100, h2h: { home: -150, away: 130 } },
+      { id: 2, date: "2026-10-22", homeTeam: "Beta", awayTeam: "Alpha", homeScore: 100, awayScore: 80, h2h: { home: 130, away: -150 } },
+      { id: 3, date: "2026-10-23", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 80, awayScore: 100, h2h: null },
+      { id: 4, date: "2026-10-24", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 100, awayScore: 80, h2h: { home: -150, away: 130 } },
+      { id: 5, date: "2026-10-25", homeTeam: "Unknown", awayTeam: "Beta", homeScore: 80, awayScore: 100, h2h: { home: -150, away: 130 } },
+    ];
+    const scores = new Map([["Alpha", "100"], ["Beta", "50"]]);
+    render(<PredictionTables schedule={{ ...schedule, recent }} scores={scores} />);
+
+    for (const date of ["2026-10-21", "2026-10-22"]) {
+      const row = screen.getByText(date).closest("tr") as HTMLElement;
+      expect(within(row).getByText("INCORRECT")).toBeTruthy();
+      expect(within(row).getByTitle("Bookmaker was also wrong on this pick").textContent).toBe("BOOK WRONG");
+      expect(within(row).queryByText("NEURD ALERT")).toBeNull();
+    }
+    for (const date of ["2026-10-23", "2026-10-24", "2026-10-25"]) {
+      const row = screen.getByText(date).closest("tr") as HTMLElement;
+      expect(within(row).queryByText("BOOK WRONG")).toBeNull();
+      expect(within(row).queryByText("NEURD ALERT")).toBeNull();
+    }
+  });
+
+  it("flags a correctly predicted upset only when the game has odds identifying an underdog", () => {
+    const recent = [
+      { id: 1, date: "2026-10-21", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 80, awayScore: 100, h2h: { home: -150, away: 130 } },
+      { id: 2, date: "2026-10-22", homeTeam: "Beta", awayTeam: "Alpha", homeScore: 100, awayScore: 80, h2h: { home: 130, away: -150 } },
+      { id: 3, date: "2026-10-23", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 80, awayScore: 100, h2h: null },
+      { id: 4, date: "2026-10-24", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 80, awayScore: 100, h2h: { home: -110, away: -110 } },
+      { id: 5, date: "2026-10-25", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 80, awayScore: 100, h2h: { home: 115, away: 105 } },
+      { id: 6, date: "2026-10-26", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 80, awayScore: 100, h2h: { home: -120, away: -105 } },
+      { id: 7, date: "2026-10-27", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 80, awayScore: 100, h2h: { home: 105, away: 115 } },
+    ];
+    const scores = new Map([["Alpha", "50"], ["Beta", "100"]]);
+    render(<PredictionTables schedule={{ ...schedule, recent }} scores={scores} />);
+
+    for (const date of ["2026-10-21", "2026-10-22", "2026-10-26", "2026-10-27"]) {
+      const row = screen.getByText(date).closest("tr") as HTMLElement;
+      expect(within(row).getByTitle("SportsNeurd will try not to rub this in any bookmaker's face").textContent).toBe("NEURD ALERT");
+      expect(within(row).queryByText("BOOK WRONG")).toBeNull();
+    }
+    for (const date of ["2026-10-23", "2026-10-24", "2026-10-25"]) {
+      const row = screen.getByText(date).closest("tr") as HTMLElement;
+      expect(within(row).queryByText("NEURD ALERT")).toBeNull();
+      expect(within(row).queryByText("BOOK WRONG")).toBeNull();
+    }
   });
 
   it("shows each team's h2h price next to its name in the upcoming matchup and in the header", () => {
@@ -141,9 +190,29 @@ describe("PredictionTables", () => {
     ];
     render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={new Map()} />);
 
-    expect(screen.getByText("AWAY (H2H,NETWORK SCORE) AT HOME (H2H,NETWORK SCORE)")).toBeTruthy();
+    expect(screen.getByText("AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)")).toBeTruthy();
     expect(screen.getByText(/Beta \(\+130,/)).toBeTruthy();
     expect(screen.getByText(/at Alpha \(-150,/)).toBeTruthy();
+  });
+
+  it("shows linked spreads in both tables and keeps zero and missing spreads visible", () => {
+    const recent = [
+      { id: 11, date: "2026-10-22", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 100, awayScore: 90,
+        h2h: { home: -150, away: 130 },
+        spreads: { home: -5.5, away: 5.5, home_link: "https://book/alpha", away_link: "https://book/beta" } },
+    ];
+    const upcoming = [
+      { id: 12, date: "2026-10-30", homeTeam: "Gamma", awayTeam: "Delta", homeScore: null, awayScore: null,
+        spreads: { home: 0, away: 0 } },
+      { id: 13, date: "2026-10-31", homeTeam: "Epsilon", awayTeam: "Zeta", homeScore: null, awayScore: null },
+    ];
+    render(<PredictionTables schedule={{ ...schedule, recent, upcoming }} scores={new Map()} />);
+    fireEvent.click(screen.getByText(/Recent games/));
+
+    expect(screen.getByRole("link", { name: "+5.5" }).getAttribute("href")).toBe("https://book/beta");
+    expect(screen.getByRole("link", { name: "-5.5" }).getAttribute("href")).toBe("https://book/alpha");
+    expect(screen.getByText("2026-10-30").closest("tr")?.textContent).toContain("Delta (--,0,-) at Gamma (--,0,-)");
+    expect(screen.getByText("2026-10-31").closest("tr")?.textContent).toContain("Zeta (--,--,-) at Epsilon (--,--,-)");
   });
 
   it("shows -- next to each team in the recent matchup when no h2h prices exist", () => {

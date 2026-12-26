@@ -36,6 +36,9 @@ export interface StatusResponse {
   port: number;
   startedAtMillis: number;
   runs: RunStatus[];
+  role?: "manager" | "worker";
+  managerId?: string | null;
+  pid?: number;
 }
 
 export type Responder =

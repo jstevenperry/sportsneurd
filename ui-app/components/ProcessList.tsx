@@ -1,3 +1,4 @@
+import { workerDescription } from "@/lib/status-client";
 import type { Responder } from "@/lib/types";
 
 interface ProcessListProps {
@@ -19,7 +20,9 @@ export function ProcessList({
       {responders.map((responder) => {
         const label =
           responder.kind === "sportsneurd"
-            ? `Port ${responder.port} · SportsNeurd`
+            ? responder.status.role === "worker"
+              ? `Port ${responder.port} · worker · ${workerDescription(responder.status)}`
+              : `Port ${responder.port} · SportsNeurd${responder.status.role ? ` ${responder.status.role}` : ""}`
             : `Port ${responder.port} · unknown`;
         return (
           <li key={responder.port}>

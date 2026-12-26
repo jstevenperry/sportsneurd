@@ -39,14 +39,14 @@ describe("matchupWithH2h", () => {
     const g = game({ h2h: { home: -150, away: 130 } });
     const p = predict(g, scores);
 
-    expect(matchupWithH2h(g, p)).toBe(`Miami Heat (+130,${p.awayScore}) at Boston Celtics (-150,${p.homeScore})`);
+    expect(matchupWithH2h(g, p)).toBe(`Miami Heat (+130,--,${p.awayScore}) at Boston Celtics (-150,--,${p.homeScore})`);
   });
 
   it("shows N/A next to both teams when no h2h prices are available", () => {
     const g = game({ h2h: null });
     const p = predict(g, scores);
 
-    expect(matchupWithH2h(g, p)).toBe(`Miami Heat (--,${p.awayScore}) at Boston Celtics (--,${p.homeScore})`);
+    expect(matchupWithH2h(g, p)).toBe(`Miami Heat (--,--,${p.awayScore}) at Boston Celtics (--,--,${p.homeScore})`);
   });
 });
 
@@ -217,6 +217,21 @@ describe("buildResultsHtml", () => {
     expect(html).toContain("Boston Celtics");
   });
 
+  it("preserves non-ASCII team names and tooltips in an encoding-independent HTML fragment", () => {
+    const awayTeam = "Montréal 🏀";
+    const recent = [game({ awayTeam, homeScore: 90, awayScore: 100 })];
+    const html = buildResultsHtml({
+      sport: "NBA",
+      schedule: { ...schedule, recent, upcoming: [] },
+      scores: new Map([...scores, [awayTeam, "50"]]),
+    });
+    expect(html).toMatch(/^[\x00-\x7f]*$/);
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    expect(doc.body.textContent).toContain(awayTeam);
+    expect(doc.querySelector('[title="SportsNeurd has spawned an agent to re-examine its purpose in life 😭"]')?.textContent).toBe("INCORRECT");
+    expect(html).toContain("<!-- wp:table -->");
+  });
+
   it("reports the CSV and BDL data dates as MM/DD/YYYY", () => {
     const html = buildResultsHtml({ sport: "NBA", schedule, scores });
 
@@ -293,7 +308,18 @@ describe("buildResultsHtml", () => {
   it("labels the matchup header with the H2H and network score format", () => {
     const html = buildResultsHtml({ sport: "NBA", schedule, scores });
 
-    expect(html).toContain("AWAY (H2H,NETWORK SCORE) AT HOME (H2H,NETWORK SCORE)");
+    expect(html).toContain("AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)");
+  });
+
+  it("exports linked spreads in recent and upcoming matchups", () => {
+    const linked = game({
+      h2h: { home: -150, away: 130 },
+      spreads: { home: -5.5, away: 5.5, home_link: "https://book/boston", away_link: "https://book/miami" },
+    });
+    const html = buildResultsHtml({ sport: "NBA", schedule: { ...schedule, recent: [linked], upcoming: [linked] }, scores });
+
+    expect(html.match(/href="https:\/\/book\/miami"[^>]*>\+5\.5<\/a>/g)).toHaveLength(2);
+    expect(html.match(/href="https:\/\/book\/boston"[^>]*>-5\.5<\/a>/g)).toHaveLength(2);
   });
 
   it("flags the date and matchup of a predicted upset green, but not the winner", () => {
@@ -346,11 +372,53 @@ describe("buildResultsHtml", () => {
     expect(html).toContain('href="https://x.example/?a=&quot;b&quot;&amp;c=&lt;d&gt;"');
   });
 
-  it("adds ROAD WIN and UPSET pills to the upcoming table header", () => {
+  it("omits prediction flags from the upcoming table header", () => {
     const html = buildResultsHtml({ sport: "NBA", schedule, scores });
+    const header = new DOMParser().parseFromString(html, "text/html").querySelectorAll("table")[1].querySelector("thead");
+    expect(header?.querySelectorAll("tr")).toHaveLength(1);
+    expect(header?.textContent).not.toMatch(/ROAD WIN|NEURD ALERT|UPSET/);
+  });
 
-    expect(html).toContain(">ROAD WIN<");
-    expect(html).toContain(">UPSET<");
+  it("adds recent-game flags and tooltips to the applicable rows", () => {
+    const recent = [
+      game({ id: 1, date: "2026-10-21", homeScore: 90, awayScore: 100, h2h: { home: -150, away: 130 } }),
+      game({ id: 2, date: "2026-10-22", homeScore: 110, awayScore: 100, h2h: { home: 130, away: -150 } }),
+      game({ id: 3, date: "2026-10-23", homeScore: 90, awayScore: 100, h2h: null }),
+      game({ id: 4, date: "2026-10-24", homeScore: 110, awayScore: 100, h2h: null }),
+      game({ id: 5, date: "2026-10-25", awayTeam: "Unknown", homeScore: 90, awayScore: 100, h2h: { home: -150, away: 130 } }),
+    ];
+    const html = buildResultsHtml({ sport: "NBA", schedule: { ...schedule, recent, upcoming: [] }, scores });
+    const rows = new DOMParser().parseFromString(html, "text/html").querySelectorAll("tbody tr");
+    expect(rows).toHaveLength(5);
+    expect(rows[0].querySelector('[title="SportsNeurd has spawned an agent to re-examine its purpose in life 😭"]')?.textContent).toBe("INCORRECT");
+    expect(rows[0].querySelector('[title="Bookmaker was also wrong on this pick"]')?.textContent).toBe("BOOK WRONG");
+    expect(rows[1].querySelector('[title="SportsNeurd will try not to rub this in any bookmaker\'s face"]')?.textContent).toBe("NEURD ALERT");
+    const check = rows[1].querySelector('[title="SportsNeurd got this one right"]');
+    expect(check?.querySelector('svg[role="img"][aria-label="Correct pick"] path')).toBeTruthy();
+    expect(check?.textContent).not.toContain("✓");
+    expect(rows[2].textContent).toContain("INCORRECT");
+    for (const row of [rows[2], rows[3], rows[4]]) {
+      expect(row.textContent).not.toMatch(/BOOK WRONG|NEURD ALERT/);
+    }
+    expect(rows[4].textContent).not.toContain("INCORRECT");
+  });
+
+  it("adds upcoming upset and road-win flags to their game cells with escaped tooltips", () => {
+    const awayTeam = 'Heat "A" & <B>';
+    const upcoming = [
+      game({ id: 1, date: "2026-10-30", awayTeam, homeScore: null, awayScore: null, h2h: { home: -150, away: 130 } }),
+      game({ id: 2, date: "2026-10-31", homeScore: null, awayScore: null, h2h: null }),
+    ];
+    const gameScores = new Map([...scores, [awayTeam, "200"]]);
+    const html = buildResultsHtml({ sport: "NBA", schedule: { ...schedule, recent: [], upcoming }, scores: gameScores });
+    const rows = new DOMParser().parseFromString(html, "text/html").querySelectorAll("tbody tr");
+    const cells = rows[0].querySelectorAll("td");
+    const upset = Array.from(cells[1].querySelectorAll("span")).find((span) => span.textContent === "NEURD ALERT");
+    const road = Array.from(cells[2].querySelectorAll("span")).find((span) => span.textContent === "ROAD WIN");
+    expect(upset?.getAttribute("title")).toContain(`SportsNeurd picks ${awayTeam} (+130)`);
+    expect(road?.getAttribute("title")).toBe(`The ${awayTeam} should win this one on the road`);
+    expect(html).toContain("Heat &quot;A&quot; &amp; &lt;B&gt;");
+    expect(rows[1].textContent).not.toMatch(/NEURD ALERT|ROAD WIN/);
   });
 
   it("uses the view's header colors for table headers", () => {

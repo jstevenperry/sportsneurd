@@ -46,6 +46,16 @@ describe("scanPorts", () => {
 });
 
 describe("findFreeSportsneurdPort", () => {
+  it("does not select the manager as a worker", async () => {
+    const fetchImpl = routeFetch({
+      "http://localhost:8287/status": async () =>
+        new Response(JSON.stringify({ ...statusBody, role: "manager" }), { status: 200 }),
+    });
+    expect(await findFreeSportsneurdPort({
+      baseUrl: "http://localhost", portStart: 8287, portEnd: 8287, timeoutMs: 500, fetchImpl,
+    })).toBeNull();
+  });
+
   it("returns the lowest SportsNeurd port that has no running run", async () => {
     const fetchImpl = routeFetch({
       "http://localhost:8287/status": async () =>

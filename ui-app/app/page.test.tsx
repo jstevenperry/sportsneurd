@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startPolling } from "@/lib/scanner";
 
@@ -15,7 +15,8 @@ vi.mock("next/image", () => ({
 }));
 
 vi.mock("@/components/ProcessList", () => ({
-  ProcessList: () => <div>Process list</div>,
+  ProcessList: ({ onSelect }: { onSelect: (port: number) => void }) =>
+    <button onClick={() => onSelect(8290)}>Process list</button>,
 }));
 
 vi.mock("@/components/RunForm", () => ({
@@ -54,31 +55,59 @@ describe("Home header", () => {
 });
 
 describe("Home sidebar", () => {
-  it("places START RUN below Analytics", () => {
+  it("shows process statistics when the manager is selected", async () => {
+    vi.mocked(startPolling).mockImplementation(({ onResults }) => {
+      onResults([
+        { kind: "sportsneurd", port: 8290, status: { port: 8290, startedAtMillis: 0, runs: [], role: "manager", managerId: "manager" } },
+        { kind: "sportsneurd", port: 8291, status: { port: 8291, startedAtMillis: 0, runs: [], role: "worker", managerId: "manager" } },
+      ]);
+      return () => {};
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      cpuSeconds: 1, sampledAt: 1, cpuCount: 4, memoryBytes: 512,
+      systemMemoryBytes: 1024, threads: 2, uptimeSeconds: 30,
+    }), { status: 200 })));
     render(<Home />);
+    fireEvent.click(screen.getByText("Process list"));
 
-    const aside = screen.getByRole("complementary");
+    expect(screen.getByRole("region", { name: /manager.*8290/i })).toBeTruthy();
+    expect(screen.getByRole("region", { name: /worker.*8291/i })).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText("MEMORY 50.0%")).toHaveLength(2));
+
     const startRun = screen.getByRole("button", { name: "START RUN" });
-    const analyticsHeading = screen.getByRole("heading", { name: "Analytics" });
+    const shutdown = screen.getByRole("button", { name: /shut down process/i });
+    expect(shutdown.nextElementSibling).toBe(startRun);
+    expect(screen.getByRole("complementary").contains(startRun)).toBe(false);
 
-    expect(aside.contains(startRun)).toBe(true);
-    const children = Array.from(aside.children);
-    expect(children.indexOf(startRun)).toBeGreaterThan(
-      children.indexOf(analyticsHeading),
-    );
+    fireEvent.click(startRun);
+    expect(screen.getByText("Run form")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /shut down process/i })).toBeNull();
   });
 
-  it("places the process list between Analytics and START RUN", () => {
+  it("shows a managed worker's logs in its process view", async () => {
+    vi.mocked(startPolling).mockImplementation(({ onResults }) => {
+      onResults([{ kind: "sportsneurd", port: 8290, status: { port: 8290, startedAtMillis: 0, runs: [], role: "worker", pid: 5678 } }]);
+      return () => {};
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ text: "worker startup", offset: 14 }), { status: 200 })));
+    render(<Home />);
+    fireEvent.click(screen.getByText("Process list"));
+
+    expect(screen.getByText("5678")).toBeTruthy();
+    expect(screen.getByText("PID")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "START RUN" })).toBeNull();
+    await waitFor(() => expect((screen.getByRole("textbox", { name: /log tail/i }) as HTMLTextAreaElement).value).toBe("worker startup"));
+  });
+
+  it("places the process list below its heading", () => {
     render(<Home />);
 
     const analytics = screen.getByRole("heading", { name: "Analytics" });
     const processes = screen.getByRole("heading", { name: "Processes" });
     const processList = screen.getByText("Process list");
-    const startRun = screen.getByRole("button", { name: "START RUN" });
 
     expect(analytics.nextElementSibling?.nextElementSibling).toBe(processes);
     expect(processes.nextElementSibling).toBe(processList);
-    expect(processList.nextElementSibling).toBe(startRun);
   });
 
   it("defaults analytics to 90 seconds and preserves a changed interval across sports", () => {

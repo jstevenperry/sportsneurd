@@ -1,7 +1,7 @@
-# Verification and Migration Specification
+# Verification and Deployment Specification
 
-This document defines the required test suite and conversion gates for the
-language- and ML-framework-independent application. It is normative together
+This document defines the present test suite and deployment readiness checks
+for the Python backend and UI. It is normative together
 with [the master specification](design-spec.md).
 
 ## 1. Test principles
@@ -15,8 +15,8 @@ with [the master specification](design-spec.md).
    orchestration tests.
 4. Run filesystem/database and real ML-backend integration tests separately;
    they MUST be runnable in CI and have documented resource requirements.
-5. Tests MUST cover the defects corrected by this specification and every
-   specified behavior.
+5. Tests MUST cover every specified behavior and the regressions identified
+   by the implementation contracts.
 6. Assert exact values and output shapes where the specification defines them;
    do not substitute “request succeeded” for required semantic checks.
 7. Identifiers chosen at code-generation time (types, functions, parameters,
@@ -37,14 +37,19 @@ Test at minimum:
   labels 0 through 6; the intentional duplicate feature at index 21;
 - MLB: all 78 feature values in order; six declared outputs; label bounds,
   team-name canonicalization, and batting/pitching/fielding merge behavior;
-- NFL: all 46 feature values and source-column indices in order; six output
+- NFL: all 48 feature values and source-column indices in order; six output
   classes; neither defense column 17 nor 20 appears in model inputs;
   participant labels and team canonicalization;
+- CFB: all 62 feature values and source-column indices in order; six output
+  classes and registered 2010–2026 season/training manifests;
+- NBA: all 51 feature values and source-column indices in order; six output
+  classes and registered 2008–2026 season/2008–2025 training manifests;
 - numeric feature assembly, opponent values, aliases, and season/team joins;
-- NCAA, MLB, and NFL participant label validation, class bounds, and
+- participant label validation, class bounds, and
   duplicate/unknown team behavior;
-- train/evaluation disjointness and tournament-year eligibility, including
-  configured evaluation-year prediction;
+- train/evaluation disjointness and tournament-year eligibility, including the
+  active default that excludes models whose evaluation years contain the
+  tournament year;
 - every supported network-layout algorithm (`HOUR_GLASS`, `TAPERED_TREE`,
   `USER_DEFINED`, `USER_DEFINED_RAND`): the parameter-validation matrix
   (missing algorithm, missing `networkLayout` or `numberOfHiddenLayers`,
@@ -73,18 +78,22 @@ Test at minimum:
   evaluation data is scored once, only after early stopping, and never when the epoch limit is
   exhausted; below-threshold
   completion returns no model and retains no model after the request;
-- NCAA smoothing disabled by default; when enabled, exact added multiplicities
+- NCAA training smoothing defaults off and evaluation smoothing defaults on;
+  when enabled, exact added multiplicities
   for classes 1–6 (1, 3, 7, 15, 31, 63) plus the original sample, with no
   unintended mutation of source rows;
-- NFL smoothing disabled by default; when enabled, one extra row for labels
+- NFL smoothing training defaults off and evaluation defaults on; when enabled,
+  one extra row for labels
   3–5, with independent training/evaluation settings;
+- CFB smoothing uses the same multiplicities as NFL; NBA smoothing uses
+  multiplicities `(1, 2, 4, 8, 14, 14)` for labels 0–5; MLB has no
+  configured smoothing multiplicities;
 - NFL ranking-only output, registered usable years, eligibility, scoring,
   aggregation, tie ordering, and CSV formatting;
 - NCAA tournament distance scoring, score aggregation, ranking order/ties, output
   CSV header `Rank,Team Name,Tournament Score,Average Tournament Score`, and eligibility filtering;
-- management-event filter intersection, repeated-type set semantics,
-  ordering, `mostRecentN`, correlation grouping, eligible metric denominators,
-  status derivation, extrema/ties, and events without model descriptors.
+- run-status start/activity/end transitions, concurrent runs, in-memory retention,
+  dismissal, cancellation, and outcome precedence (cancelled versus failed).
 
 Property-based or table-driven tests SHOULD cover broad valid/invalid ranges
 for numerical inputs and layouts, in addition to the concrete boundary cases.
@@ -112,11 +121,12 @@ Use temporary roots and synthetic fixtures to verify:
   and long rows, duplicate teams, duplicate years, and empty files are either
   handled according to the parser contract or rejected with file/year/line/
   column diagnostics;
-- NCAA supported year enumeration matches the explicit manifest (season years
-  2009–2018 and 2020–2024; participant/training years 2010–2018 and
-  2020–2023) and never invents missing 2019 data;
-- NFL season years 2009–2023 and participant years 2009–2022, participant
-  filenames, year-specific availability, canonical aliases, percent parsing,
+- NCAA supported year enumeration matches the active explicit manifest
+  (season years 2009–2018 and 2020–2025; training years 2010–2018 and
+  2020–2025) and never invents missing 2019 data;
+- NFL season directories and manifests for 2009–2023, training manifests through
+  2026, participant filename and year-specific availability, canonical aliases,
+  percent parsing,
   complete offense/defense joins, and unsupported/missing years;
 - CSV fixtures use synthetic team names and values while covering documented
   paths, header skipping without name validation, data widths, parsing rules,
@@ -145,8 +155,8 @@ Use temporary roots and synthetic fixtures to verify:
   `Networks/<SPORT>/<uuid>.json`, with uppercase sport codes; test sport
   isolation, collision handling, incomplete pairs, and discovery of networks
   from the JSON manifests;
-- event insertion/search/indexing are atomic and concurrent, with retention
-  and restart semantics matching the selected storage mode.
+- status snapshots are atomic and concurrent, retain finished runs until
+  dismissed or process exit, and reject dismissal/cancellation as specified.
 
 ### 2.3 ML-backend conformance and integration
 
@@ -214,45 +224,47 @@ Use fake repositories and a fake backend to cover:
   the evaluation-year allow switch; ineligibility decided from metadata before
   any model load; explicit failure when no network remains), duplicate-ID behavior, stable ranking, and no data races;
 - invalid tournament-data row widths, required values, or team joins
-  fail the request before any model prediction; no partial ranking or bracket
-  output is returned, and a correlated failure event is recorded;
-- lifecycle events always emitted for start/end/failure paths and accurately
-  correlated, including exceptions before model creation.
+  fail the request before any model prediction; no partial ranking is returned;
+- process status starts and ends each training/simulation run and records
+  activity and outcome, including exceptions before model creation.
 
-Run sport-extension contract tests against NCAA, MLB, and NFL, and against a
+Run sport-extension contract tests against NCAABB, MLB, NFL, CFB, and NBA, and against a
 synthetic sport module whose feature width, class count, data parser, and
 supported years differ from those modules. Verify each can register, train/evaluate
 through shared workflows, persist and reload a sport-bound model, and reject
 loading that model through another sport module. These tests MUST require no
 sport-name conditionals in generic training, evaluation, model storage, or
-event services. Verify optional capabilities (such as tournament
+status services. Verify optional capabilities (such as tournament
 participation) can be absent without breaking unrelated workflows.
 
 ### 2.5 HTTP contract tests
 
 Run the API adapter against an in-process server or framework test client.
 Assert route methods/paths, query/body names, JSON serialization, status
-codes, content types, stable error schemas, and event side effects for every
+codes, content types, stable error schemas, and status side effects for every
 route in the interface specification.
 
 Additional required checks:
 
 - resource and model data access uses in-process repositories;
-- NCAA, MLB, NFL, and management routes remain reachable under configured base
-  paths in their respective selected application targets;
-- a separately selected sport target does not activate other sport routes;
+- the five registered sport routes (NCAABB, MLB, NFL, CFB, NBA), admin
+  download/odds routes, health routes, status routes, and prediction schedule
+  remain reachable under the active application;
+- configuring a UI sport subset controls offered sports and does not disable
+  routes registered by the backend; the backend currently registers all five
+  sport modules in one application.
 - descriptor input/output snapshots contain JSON field names and types;
 - UUID, enum, year, and numeric validation map to `400`; unknown resources map
   to the specified `404`/empty compatibility choice; persistence/backend failures
   never return success-shaped bodies;
-- batch returns `202` with an ID that exists before work can finish, and emits
-  lifecycle events with that ID;
+- batch returns `202` with an ID that exists before work can finish and starts
+  a status run with that same ID;
 - simulation output is byte-for-byte stable for deterministic fixture data
   and matches the formatting specified for its sport/plugin;
 - malformed tournament input returns an error before inference and never
   returns partial picks;
-- management filtering applies every supplied filter, and lifecycle events
-  without model metadata remain searchable;
+- status filtering is not a route feature; snapshots expose all active and
+  finished runs in start-order for the process.
 - error messages contain no stack trace, local absolute path, credential, or
   raw model bytes.
 
@@ -265,11 +277,31 @@ In a clean environment:
 3. start with fixture data and temporary writable storage;
 4. verify liveness/readiness and all health requirements;
 5. train, evaluate, persist, restart, reload, and run a tournament simulation;
-6. run a batch and query its management events;
+6. run a batch and query `/status` until it reaches `IDLE`;
 7. verify resource/model dependencies and storage are available in the
    unified deployment;
 8. verify shutdown leaves no partial artifact and follows the configured
    batch drain/cancellation policy.
+
+### 2.7 UI contract tests
+
+The Next.js UI tests MUST verify:
+
+- the default configured sport list includes MLB, NFL, NCAABB, CFB, and NBA;
+- process discovery scans the configured port range and distinguishes
+  SportsNeurd responses from unknown ports;
+- start-run forms generate the active route and JSON body, including
+  simulation `{tournamentYear}` and download/odds-download query parameters;
+- status polling renders run state, activity, progress, outcomes, request
+  metadata, data locations, ranking text, and download/odds-run controls;
+- prediction views acquire a worker, fetch the schedule, submit one
+  `{tournamentYear}` simulation, display `X-Networks-Used`, and release the lease;
+- dismissal/cancellation/shutdown calls use the active status endpoints and
+  handle `204`, `202`, `409`, `404`, and network errors;
+- metadata-driven training fields, aliases, enum choices, required-field
+  marking, and unknown/optional fields agree with the backend metadata route;
+- ranking and prediction output download formatting and deterministic filename
+  behavior remain stable.
 
 ## 3. Golden fixtures and comparison protocol
 
@@ -286,21 +318,21 @@ Create version-controlled fixtures containing:
 - NCAA participant rows for all seven labels, plus MLB rows covering every
   valid observed label; include malformed and duplicate cases for both;
 - a training/evaluation split with disjoint years and a tournament fixture;
-- a small tournament bracket/template and a ranking output fixture;
+- a ranking output fixture;
 - known targets and predictions for a hand-computed confusion matrix;
 - network descriptors for every layout and important option boundary;
-- sample management lifecycle events with missing optional metrics and tied
-  timestamps.
+- status snapshots and tied timestamps for concurrent training, simulation,
+  download, and odds-download runs.
 
 For deterministic behavior, record the runtime version/build and
-configuration that generated each golden output. Compare the replacement
-with:
+configuration that generated each golden output. Compare the active
+implementation with:
 
 - parsed rows and exact feature vector values/order;
 - architecture widths and normalized configuration;
 - confusion matrix and metric definitions;
 - tournament eligibility, per-model score, aggregate ranking, ties, and CSV;
-- descriptor wire JSON and event-summary schema.
+- descriptor wire JSON and status snapshot schema.
 
 Never compare stochastic training weights or claim model-score equivalence merely
 because both implementations use the same seed. Different runtimes, kernels,
@@ -312,47 +344,36 @@ evaluation and tournament results and MUST be measured separately, not
 hidden by recalibrating the fixture.
 
 If a golden case cannot be generated, record
-the failing input, observed exception/ambiguity, and replacement behavior
-specified here. Do not fabricate an expected output.
+the failing input, observed exception/ambiguity, and expected behavior defined
+by this specification. Do not fabricate an expected output.
 
-## 4. Migration sequence
+## 4. Operational verification sequence
 
-1. **Inventory deployment inputs.** Locate authorized production season data,
-   aliases, participants, properties, templates, model archives, and indexes.
-   Do not infer that missing files are empty in production. Record checksums
-   and ownership without copying secrets into the repository.
-2. **Build the generic framework and fixture suite.** Implement sport-module
-    registration and contracts, schema/versioning, repositories, validation,
-    deterministic transforms, metrics, and shared workflows. Add NCAA as the
-    reference module, MLB and NFL modules, and the synthetic extension-contract
-    module. Require generic, NCAA, MLB, and NFL domain/data tests
-    to pass before adding an ML backend.
-3. **Implement repository and adapter contracts.** Add filesystem/database
-    repositories, artifact manifests, backend adapter, fake adapter, and
-    conformance suite. Keep existing model archives read-only unless a separately
-    tested import tool is included.
-4. **Implement application workflows.** Add model lifecycle, evaluation,
-    batch, tournament execution, and management events/services; prove them
-    with fakes before adding HTTP.
-5. **Expose APIs.** Add NCAA, MLB, NFL, and management routes with contract tests.
-6. **Run shadow comparison.** On an authorized copy of real input data, compare
-    data rows, feature vectors, layout resolution, metrics, and simulation
-    outputs. Keep inference/training runs isolated; never write replacement
-    artifacts into the live model artifact directory.
-7. **Rebuild models.** Since weights produced by the previous runtime are not
-    portable by default, retrain
-    with recorded seeds/configuration or keep old archives accessible only to
-    the runtime that produced them. Evaluate on separate evaluation years and document metric shifts.
-8. **Cut over with rollback.** Back up source data, event history, indexes,
-    and existing model artifacts. Deploy the new app separately, validate readiness
-    and smoke tests, switch traffic after they pass, and retain a tested
-    rollback path.
-9. **Verify operational ownership.** Confirm the unified application owns
-    repository access, event behavior, monitoring, and operational procedures.
+1. **Inventory deployment inputs.** Record the resource root, aliases,
+    participant files, tournament/odds data, model artifacts, configuration,
+    credentials, and worker/process settings. Do not infer missing files or
+    invent empty datasets.
+2. **Run the active fixture suite.** Require sport schemas and synthetic CSV
+    fixtures for NCAA, MLB, NFL, CFB, and NBA to pass before release.
+3. **Verify artifact discovery.** Discover only complete
+    `<uuid>.json` plus `<uuid>.model.keras` pairs under `Networks/<SPORT>/`.
+    Existing zip archives and descriptor-index files are not loaded by the active
+    application.
+4. **Verify repository and backend changes.** Add filesystem and real Keras tests,
+    fake-backend orchestration tests, and a conformance suite.
+5. **Verify process and UI integration.** Run API, worker, status, download,
+    prediction, and Next.js tests against the registered routes and services.
+6. **Validate model availability.** Retrain artifacts whose stored weights are
+    not compatible with the active Keras backend. Compare deterministic
+    transformations and measured metric distributions; do not claim stochastic
+    weight equivalence.
+7. **Complete deployment checks.** Back up source data and model artifacts,
+    validate readiness with fixture or copy data, and perform smoke tests before
+    normal traffic.
 
-## 5. Acceptance gates
+## 5. Production readiness
 
-The replacement is ready for production only when all gates pass:
+The application is ready for production only when all checks pass:
 
 - all domain, parser, repository, API, backend-conformance, and end-to-end
   required tests pass in CI;
@@ -363,12 +384,13 @@ The replacement is ready for production only when all gates pass:
   detected by explicit tests;
 - all model artifacts are reloadable and self-describing, with atomic failure
   behavior tested;
-- management search and statistics match their documented semantics under
-  sparse/missing fields and concurrent access;
-- NCAA, MLB, NFL, and management API snapshots/errors match the contracts in the
+- status snapshots match their documented semantics under concurrent active and
+  finished runs;
+- NCAA, MLB, NFL, CFB, NBA, admin, status, health, and prediction API
+  snapshots/errors match the contracts in the
   interface specification;
 - deterministic simulation output matches the specified fixtures;
-- startup, readiness, bounded concurrency, graceful shutdown, and rollback
+- startup, readiness, bounded concurrency, and graceful shutdown
   are demonstrated in a clean deployment environment;
 - any observed comparison differences are measured and documented alongside
   expected behavior and test coverage.

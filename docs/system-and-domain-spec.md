@@ -1,8 +1,7 @@
 # System and Domain Behavior Specification
 
-This document defines the application and ML behavior independently of
-programming language and neural-network framework. It is normative together
-with [the master specification](design-spec.md).
+This document defines the active application and ML behavior. It is normative
+together with [the master specification](design-spec.md).
 
 ## 1. Application boundaries
 
@@ -10,35 +9,33 @@ with [the master specification](design-spec.md).
 
 The implementation MUST provide equivalents of:
 
-1. **Sport module and data repositories** — a registered sport module
-   supplies its season records, feature/label schema, supported-year rules,
-   and repositories/parsers for its data. NCAA basketball reads season-stat
-   CSVs, team aliases, and tournament-participant CSVs. MLB combines batting,
-   pitching, and fielding CSVs with playoff-result CSVs. NFL combines offense
-   and defense CSVs with playoff-result CSVs.
-2. **Resource repository** — reads plain-text and CSV assets (including
-   templates and property configuration) from configured roots. It is an
-   internal interface, not an HTTP API.
+1. **Sport schemas and data repositories** — a registered sport schema
+   supplies its ordered feature names, output-class order, schema version,
+   and declared year ranges. Sport-specific filesystem adapters parse season
+   and participant inputs. The active modules are NCAABB, MLB, NFL, CFB, and
+   NBA.
+2. **Filesystem dataset provider** — reads and parses season/participant
+   files from configured roots and caches parsed data using file signatures.
+   It is an internal service, not an HTTP API.
 3. **Model repository** — stores and retrieves versioned artifacts and their
    descriptors/indexes; lists metadata without loading model weights.
-4. **Training service** — prepares datasets, resolves configuration,
-   constructs/trains/evaluates a model, applies thresholds, records events,
-   and persists only results that qualify for storage; all other model state
-   is discarded.
-5. **Tournament service** — checks model/year eligibility, obtains season
-   vectors, calls model inference, accumulates tournament scores, and emits
-   ranking or bracket output.
-6. **Management service** — validates, stores, searches, and summarizes
-   correlated events.
+4. **Training and batch services** — prepare datasets, construct/train/
+   evaluate models, apply thresholds, and persist only results that qualify
+   for storage; unsaved model state is discarded.
+5. **Evaluation and tournament services** — evaluate a persisted model on a
+   requested year, or check model/year eligibility, obtain season vectors,
+   call inference, aggregate scores, and emit a ranking CSV.
+6. **Status and admin services** — report process-local run lifecycle and
+   progress; provide the configured season-data and odds-download workflows.
+   Status is not a durable management-event store.
 7. **ML backend adapter** — translates a resolved network specification and
    numeric arrays to a selected ML library and returns a framework-neutral
    model handle, predictions, and training/evaluation information.
 
 Each component MUST have a narrow interface and injectable dependencies.
-Sport-specific data adapters and plugins depend on the shared interfaces;
-the shared training and tournament services MUST NOT import a sport's
-parser implementation details or assume its feature/output
-dimensions.
+Sport-specific data adapters depend on shared domain types; shared training,
+evaluation, and tournament services MUST NOT import parser details or assume
+a sport's feature/output dimensions.
 
 ### 1.1.1 Resource-efficient execution
 
@@ -46,9 +43,9 @@ Memory, native runtime resources, and repeated I/O are operationally critical
 for long-running training, evaluation, and tournament simulation.
 Implementations MUST:
 
-- retain and reuse validated, immutable season and participant collections
-  for repeated work on the same sport and year, subject to the bounded cache
-  and invalidation requirements in the operations specification;
+- retain and reuse parsed season and participant collections for repeated
+  work on the same sport and year; the provider invalidates cached entries
+  when their tracked file signatures change;
 - prepare reusable training/evaluation inputs outside repeated epoch work and
   prepare a tournament's team feature matrix once per request, rather than
   rebuilding it for each model; preserve stable ordering and each model's
@@ -68,81 +65,69 @@ Implementations MUST:
 
 ### 1.2 Sport extension contract
 
-The framework hosts multiple sport modules. NCAA basketball is the reference
-implementation, not a special case that generic workflow code may hard-code.
-The intended pattern is: abstract
-`SeasonData`, generic season-data access contracts, participant data-access
-contracts, shared training/tournament services parameterized by sport record
-type, and a shared tournament-plugin interface. `ncaabb`, `mlb`, and `nfl`
-provide concrete sport-specific models and services through those contracts.
-The replacement MUST preserve and strengthen these extension points.
-This generic type structure does not make the existing framework fully
-library-independent: its training service currently imports a specific ML
-library's types. The replacement MUST separate the sport-module contracts from
-the ML-backend adapter instead of treating the existing class hierarchy as a
-finished plug-in architecture.
+The framework hosts five registered sport schemas: `NCAABB`, `mlb`, `nfl`,
+`cfb`, and `nba`. Each schema declares feature order, output classes, version,
+and year ranges. Shared dataset assembly and training/evaluation/simulation
+services consume these schemas, and data parsing is supplied through the
+filesystem dataset provider. The Keras implementation is isolated behind a
+model-backend protocol; generic services do not depend on Keras model types.
 
 Every sport module MUST declare and register:
 
 - a unique stable sport identifier and display name;
 - its typed season-record model and versioned ordered feature schema;
-- its feature encoder/validator and, for supervised classifiers, target-label
-  encoder, output-class order, and output dimension;
+- its feature schema and, for supervised classifiers, target-label range,
+  output-class order, and output dimension;
 - its data repositories/parsers, supported years, aliases, and data-quality
   rules;
-- sport-specific configuration defaults/validation and compatibility API
-  adapter, if that sport exposes an HTTP API;
-- supported application capabilities. Tournament support is optional and,
-  when enabled, is supplied through the shared tournament plugin contract
-  with year, output mode, and any sport-specific templates/coordinates.
+- supported application capabilities and sport-specific HTTP route family.
 
-The generic training, evaluation, model lifecycle, persistence, event, and
-backend-adapter workflows MUST consume these declared contracts rather than
-branch on sport names. Model manifests MUST bind every artifact to its sport
-identifier, feature-schema version/hash, target/output schema, and capability
-metadata. A model for one sport MUST NOT be loaded or scored with another
-sport's adapter/schema.
+The generic training, evaluation, model lifecycle, persistence, and
+backend-adapter workflows consume these declared contracts rather than branch
+on sport names. Model manifests bind artifacts to their sport identifier,
+feature-schema version/hash, output classes, and model specification. A model
+for one sport MUST NOT be loaded or scored with another sport's schema.
 
-Register NCAA basketball, MLB, and NFL as production modules. Their different
-feature widths and output-class counts MUST pass through the same generic
-workflows without sport-name conditionals. Run the sport-extension contract
-suite against all three modules, plus a small synthetic test module to exercise
-module discovery and optional capabilities without introducing another
-production sport. New sports that do not use tournament participants or
-tournament scoring may omit those optional capabilities; they MUST still
-provide the contracts required by whichever workflows they register for.
+Register NCAABB, MLB, NFL, CFB, and NBA as production modules. Their different
+feature widths and output-class counts pass through the same generic
+workflows. Run the sport-extension contract suite against all five modules,
+plus a synthetic module. The current provider supports participant-based
+training and ranking simulation for each registered sport.
 
-Current source-specific module baselines:
+Registered sport schemas and declared year ranges:
 
-| Sport | Ordered inputs | Declared outputs | Season-stat years | Participant/training years | Active tournament plugins |
+| Sport | Ordered inputs | Ordered outputs | Declared season years | Declared training years | Simulation years |
 |---|---:|---:|---|---|---|
-| NCAA men's basketball (`NCAABB`) | 64 | 7 | 2009–2018, 2020–2024 | 2010–2018, 2020–2023 | 2024 ranking |
-| MLB (`mlb`) | 78 | 6 | 2009–2023 | 2010–2022 | 2009 and 2023 ranking |
-| NFL (`nfl`) | 48 | 6 | 2009–2023 | 2009–2022 | 2009, 2021–2023 ranking |
+| NCAA men's basketball (`NCAABB`) | 64 | 0–6 | 2009–2018, 2020–2025 | 2010–2018, 2020–2025 | Directories with required season-stat files |
+| MLB (`mlb`) | 78 | 0–5 | 2009–2023 | 2010–2022 | Directories with required season-stat files |
+| NFL (`nfl`) | 48 | 0–5 | 2009–2023 | 2009–2026* | Directories with required season-stat files |
+| College football (`cfb`) | 62 | 0–5 | 2010–2026 | 2010–2026 | Directories with required season-stat files |
+| NBA (`nba`) | 51 | 0–5 | 2008–2026 | 2008–2025* | Directories with required season-stat files |
 
-MLB composes batting, pitching, and fielding CSVs into one team-season record.
-Its respective input row widths are 29, 36, and 19 fields, each with one
-header row; its participant CSV has two fields. Team normalization includes
-historical aliases. The six declared MLB output classes and actual label
-range/order MUST be validated against synthetic fixtures and authorized
-participant data rather than inferred from the class count alone.
+* NFL and NBA training-year discovery is based on numeric data directories
+  with required files and is not capped at the schema's listed range.
 
-The MLB extension is implemented by `MlbSeasonData`, `MlbSeasonDataCsvDao`,
-`MlbTournamentParticipantCsvDao`, `MlbNetworkTrainingService`,
-`MlbTournamentRunnerService`, and `AbstractMlbTournamentRunnerPlugin` with
-year-specific plugins. It supplies its own URI/network properties, network
-utilities, team-name canonicalization, and DAO beans while inheriting generic
-framework workflows. The NCAA module follows the corresponding pattern with
-`NcaaBbSeasonData`, its DAOs, training service, tournament service, and
-plugins. Neither sport module should leak parsing or feature logic into the
-shared framework.
+MLB composes `Team-Batting.csv`, `Team-Pitching.csv`, and
+`Team-Fielding.csv` into one team-season record. Their respective row widths
+are 29, 36, and 19 fields, each with one header row; the playoff-result file
+contains team and victory count. NBA combines team, opponent, and advanced
+statistics with two games-derived ratios. NFL combines offense/defense data
+with two games-derived ratios. CFB combines offense, defense, and special
+teams data with playoff-rank labels. Detailed file and feature contracts are
+specified in sections 2.6–2.9.
+
+Tournament years are not activated through sport-specific plugins. The
+filesystem provider discovers year directories with required season files;
+the API returns available years and ranking simulations score those season
+rows. NFL additionally logs a retrospective playoff comparison when its
+playoff-results file is present.
 
 ### 1.3 Core domain objects
 
 - **Season record:** sport, year, canonical team name, and a finite ordered
   feature vector. Year/team is unique after alias resolution.
-- **Tournament participant:** year, team name, participant identifier if
-  supplied, and integer number of tournament victories.
+- **Tournament participant:** year, canonical team name, and integer class
+  label (victories or sport-specific playoff-rank mapping).
 - **Network descriptor:** stable model ID, sport/model type, resolved input
   and output dimensions, architecture, training/evaluation years,
   preprocessing and optimization choices, runtime controls, metrics, and
@@ -156,66 +141,59 @@ shared framework.
   successful persistence MUST be distinct outcomes. A model descriptor or
   handle is returned only for a qualifying model that has been persisted;
   below-threshold model state is discarded, but its metrics are still reported.
-- **Team coordinate:** tournament identity `(region, round, index)`, with
-  optional team name, per-match aggregate votes/scores, and cumulative score.
-  Equality/identity MUST use only the coordinate triple, not display name or
-  score.
-- **Management event:** event/service/correlation identifiers, event type,
-  timestamp, optional elapsed duration, sport/host, optional descriptor, and
-  message/context.
+- **Run status:** run type, sport, correlation ID, start/end timestamps,
+  current activity/progress, outcome, and optional result. Status is held
+  in-process and can be dismissed after completion.
 
 ## 2. Sport data contracts
 
 ### 2.1 Resource layout
 
-The current resource service resolves sport data below a configured base
-directory, using a layout equivalent to:
+The filesystem dataset provider resolves sport data below a configured base
+directory, using this layout:
 
 ```text
 <base>/<SPORT>/data/<YEAR>/<file>
 <base>/<SPORT>/data/<sport-level-file>
-<base>/<SPORT>/<network-directory>/<model-artifact>
+<base>/Networks/<SPORT>/<model-artifact>
 ```
 
-`SPORT` is the uppercase sport code (`NCAABB` in this application). The
+`SPORT` is the uppercase sport code, such as `NCAABB`, `MLB`, `NFL`, `CFB`,
+or `NBA`. The
 Python implementation uses `<resource-root>/Networks/<SPORT>/<uuid>.model.keras`
 and `<resource-root>/Networks/<SPORT>/<uuid>.json` for the model and its JSON
 network report/manifest. Networks are discovered by scanning those JSON files;
-no database indexes them.
-All reads and writes MUST go through repository interfaces.
-Tournament template resources currently use:
+no database indexes them. All data and model reads/writes MUST go through the
+in-process provider/repository interfaces.
 
-- `ncaabb/tournament-template-ncaabb.txt` for game/coordinate pairings;
-- `ncaabb/tournament-results-template.csv` for bracket rendering.
-
-The alias file is `ncaabb/data/SeasonData-Alias.csv`. Do not assume these
-external data files exist in this source repository.
+The simulation contract is ranking-only and does not use tournament templates.
+It ranks every team in the selected season-stat data. The NCAA alias file is
+`NCAABB/data/SeasonData-Alias.csv`. Do not assume external data files exist in
+this source repository.
 
 The configured base directory is the directory that *contains* the sport
 directories (it is not itself a sport directory). Pointing it one level too
-deep or too shallow is a common deployment mistake, so any missing-resource
-error MUST report the full resolved path that was searched, and the expected
-layout MUST be documented for operators. Runtime CSV resources MUST be
-external deployment inputs, and tests MUST use synthetic fixtures.
+deep or too shallow is a common deployment mistake. Parsers report source
+paths for malformed or missing inputs; the missing NCAA alias-file diagnostic
+currently reports its name relative to the sport data directory. Runtime CSV
+resources are external deployment inputs, and tests use synthetic fixtures.
 
 ### 2.2 Available years
 
-The season parser declares four inputs per season for these years:
-2009–2018 and 2020–2024. The participant parser declares
-`tournament_participant_all.csv` for 2010–2018 and 2020–2023. The current
-`trainingYears` result is derived from participant files, not from all
-season-stat files. The 2019 tournament was cancelled and has no participant
-entry.
+The NCAABB schema declares season years 2009–2018 and 2020–2025 and
+participant/training years 2010–2018 and 2020–2025. The MLB schema declares
+season years 2009–2023 and training years 2010–2022. CFB declares both ranges
+as 2010–2026. NFL declares season years 2009–2023; NBA declares 2008–2026.
+For NFL and NBA, the active provider discovers training-year candidates from
+numeric data subdirectories without a fixed year cap. For every sport,
+training-year listing checks required files and parses the data before
+returning a year. The 2019 NCAABB tournament has no participant entry.
 
-The replacement MUST obtain supported-year lists from the repository's
-validated manifest/configuration, not infer continuity from integer ranges.
-Training-year listing MUST return only years declared by the participant
-manifest and supported by the required season features. Runtime data MUST NOT
-extend or alter these year manifests. Tournament-year listing MUST return only
-plugins actually enabled by the runtime. In
-the current runtime only the 2024 NCAA plugin is registered; other
-plugin implementations are present but inactive. The active plugin set MUST be
-explicit configuration and covered by tests.
+Tournament-year listing checks which data directories contain the sport's
+required season-stat files; it does not consult a plugin registry or require
+participant-result files. Runtime deployment contents therefore determine
+which season years can be listed and simulated. A simulation validates the
+season data before inference and returns a team ranking.
 
 ### 2.3 CSV parsing and merge behavior
 
@@ -261,8 +239,8 @@ accumulates every name ever used. Several source names may also share an alias.
 A row with a blank second column, or no second column, means the source name is
 valid as is.
 
-The replacement MUST NOT model an alias as a one-to-one mapping and MUST NOT
-fail merely because one name appears in several rows with different aliases.
+Alias parsing MUST NOT model aliases as a one-to-one mapping or fail merely
+because one name appears in several rows with different aliases.
 Treat all names linked by alias rows as one team, and resolve them to one
 deterministic canonical name (for example, the lexicographically first name
 that has a blank-alias row, otherwise the lexicographically first linked name).
@@ -367,14 +345,12 @@ classes. Inference output position `i` MUST correspond to class `i`.
 ### 2.5 Data assembly for training/evaluation
 
 For each requested year, iterate participant rows, look up the matching
-season record, emit its 64 features and victory-count label, then concatenate
-years in a deterministic order. The baseline code shuffles the examples before
-training. The implementation MUST shuffle only the training examples,
-reproducibly from a run seed; evaluation and inference ordering MUST remain
-stable.
+season record, emit its feature vector and class label, then concatenate years
+in deterministic year/team order. Shuffling is off by default. When enabled,
+only training examples are shuffled, reproducibly from the run seed;
+evaluation and inference ordering remain stable.
 
-Smoothing is optional and defaults off. When enabled,
-additional duplicate rows per participant are:
+When NCAABB smoothing is enabled, these are the additional copies per row:
 
 | Victory label | Extra copies |
 |---:|---:|
@@ -386,23 +362,23 @@ additional duplicate rows per participant are:
 | 6 | 63 |
 | other | 0 |
 
-The original row is also kept, so these labels have total multiplicity
-`2^label`; label 0 is not duplicated. The setting is independently applied to
-training and evaluation data in the baseline code. This has a large effect on
-class distribution and evaluation meaning. It MUST remain disabled by default;
-enabling it MUST be explicit, visible in the model manifest, and tested.
-Class weighting or resampling is a separate behavior, not an implicit
-replacement for these duplicates.
+These counts include the original row, so labels 1–6 have total multiplicity
+`2^label`; label 0 is not duplicated. Training smoothing defaults off and
+evaluation smoothing defaults on in the API settings. The settings are
+independently configurable per request and recorded in a persisted model
+manifest. NFL and CFB use multiplicities `(1, 1, 1, 2, 2, 2)` for labels
+0–5; NBA uses `(1, 2, 4, 8, 14, 14)`. MLB declares no smoothing
+multiplicities, so its dataset remains unchanged when smoothing is requested.
+Class weighting is not used as a substitute for smoothing.
 
 ### 2.6 MLB data contract
 
 The MLB module loads team batting, pitching, and fielding files for each
-supported season year and joins their rows by canonical team name. Each file
+available season year and joins their rows by canonical team name. Each file
 has one header row; the row widths are 29, 36, and 19 columns respectively.
 The playoff-result file has two fields per participant row: team name and
-number of victories. The baseline declares season-stat years 2009–2023 and
-playoff participant/training years 2010–2022; it currently registers ranking
-plugins for 2009 and 2023.
+number of victories. The schema declares season-stat years 2009–2023 and
+playoff participant/training years 2010–2022.
 
 Provider-defined aggregate rows MUST be excluded from team records in parsed
 season data. Blank or whitespace-only numeric season statistics MUST be
@@ -424,32 +400,32 @@ as follows:
   `errors`, `dp`, `fldPct`, `rTot`, `rTotYr`, `rdrs`, `rdrsYr`, `rgood`.
 
 The 78 feature values plus one target label form a 79-value supervised row.
-The module declares six output classes; fixtures and available participant
-data MUST establish the valid label range and output ordering independently
-of that declaration. Do not treat the training-row width as the model input
-width.
+The module declares six output classes in ascending order, `0` through `5`;
+the parser rejects labels outside that declared range. Do not treat the
+training-row width as the model input width.
 
 Canonicalize team names consistently across all three season files and the
-playoff-result file using the sport's configured alias rules. The current
-fielding parser assigns the `#Fld` column to the `errors` feature; the
-replacement MUST map `errors` from the CSV `E` column and test that mapping
-with a fixture.
+playoff-result file using the sport's built-in and supplied alias rules. The
+active fielding parser maps `errors` from the CSV `E` column; this mapping is
+covered by parser tests.
 
 ### 2.7 NFL data contract
 
-The NFL module reads `<year>-Team-Offense.csv` and
-`<year>-Team-Defense.csv` from the season year directory. Each file has two
-header rows and exactly 28 fields per data row. The participant file is
-`<year>-<year+1>-tournament_result.csv`, with one header row and two fields
-per data row: team name and integer playoff-victory label. The season year is
-the first year in that filename. The season manifest is 2009–2023 and the
-participant/training manifest is 2009–2022; a year is usable for training or
-evaluation only when all required files and matching team records are present.
+The NFL module reads `Team-Offense.csv` and `Team-Defense.csv` from the season
+year directory. Each file has two header rows and exactly 28 fields per data
+row. The participant file is `tournament_result.csv`, with one header row and
+two fields per data row: team name and integer playoff-victory label. The
+schema declares season years 2009–2023 and training years 2009–2026, but the
+provider discovers training candidates from numeric data subdirectories
+without a fixed cap. A year is usable only when all required files and matching
+team records (including games files) are present.
 
-Trim team names, remove `*` and `.`, and canonicalize `Washington Redskins`
-and `Washington Football Team` to `Washington Commanders` consistently across
-both season files and participants. Join offense and defense by canonical
-team name. Reject duplicate canonical teams, missing or incomplete team joins,
+Trim team names, remove `*` and `.`, and canonicalize historical names
+consistently across season files, participants, and games. Aliases include
+Oakland Raiders to Las Vegas Raiders, San Diego Chargers to Los Angeles
+Chargers, St Louis Rams to Los Angeles Rams, and Washington Redskins and
+Washington Football Team to Washington Commanders. Join offense and defense by
+canonical team name. Reject duplicate canonical teams, missing or incomplete team joins,
 missing labels, and invalid or non-finite numeric values. Exclude
 provider-defined aggregate rows. Blank numeric season values are zero;
 percentage fields accept a trailing `%` without dividing by 100.
@@ -474,8 +450,8 @@ The file's `data` array lists every game the team played that season. The
 team's canonical name is read from the `full_name` field of its games, then
 canonicalized with the same aliases as the CSV names. Only games with
 `status_state` equal to `final` are counted. A game is a win for the team when
-its score is higher than the opponent's; ties are not wins or losses in the
-NFL and are excluded from both counts. Scores must be integers for final games.
+its score is higher than the opponent's. Under the active parser, equal scores
+are counted as losses for both teams. Scores must be integers for final games.
 
 - `homeWinLossRatio` = W / (W + L) over final games where the team is the home team.
 - `awayWinLossRatio` = W / (W + L) over final games where the team is the visitor.
@@ -496,12 +472,11 @@ add one duplicate row for each participant with a label of at least 3.
 Training and evaluation smoothing are configured independently; record the
 choices in the manifest and preserve the original source records.
 
-NFL tournaments produce `TEAM_RANKING` output only. The registered ranking
-years are 2009, 2021, 2022, and 2023. Use the same eligibility, persisted
-preprocessor, weighted class-index score, aggregation, tie ordering, and CSV
-format as the shared ranking contract. NFL does not require bracket templates
-or bracket output. A year is exposed only when registered and its required
-season data is usable.
+NFL simulations produce the shared ranking CSV. Available years are discovered
+from season-stat files rather than a registered plugin list. When a
+`playoff_results.csv` is present, the service also logs a retrospective
+playoff-bracket comparison; this comparison does not change the ranking
+response or model scores.
 
 ### 2.8 CFB data contract
 
@@ -514,10 +489,10 @@ year is the directory name. The season manifest and training manifest are both
 are present and every participant has a matching season record.
 
 Columns are read by position. Team name is column 1 in each season file.
-Offense and Defense have 25 fields per row and Special Teams has 21. Columns
-0–2 (rank, school, games played) are not model inputs. Columns 3 onward are
-statistics. Blank numeric values are zero. Trailing columns beyond the
-documented width are ignored.
+Offense and Defense have exactly 25 fields per row and Special Teams has
+exactly 21. Columns 0–2 (rank, school, games played) are not model inputs.
+Columns 3 onward are statistics. Blank numeric values are zero; rows with
+unexpected widths are rejected.
 
 The `cfb-season-v1` schema contains 62 inputs: 22 offense (`off` prefix),
 22 defense (`def` prefix), and 18 special-teams (`st` prefix). Feature names
@@ -545,6 +520,52 @@ CFB supports training, evaluation, and tournament simulation with the shared
 ranking contract. A year may be used for training or simulation when its season
 data and participant file are usable. A network cannot use the same year for
 both training and evaluation.
+
+### 2.9 NBA data contract
+
+The NBA module loads `Team-Stats.csv`, `Opponent-Stats.csv`,
+`Advanced-Stats.csv`, `Playoff-Participant-ALL.csv`, and one or more
+`games_<ABBR>.json` files from each year directory. Team and opponent files
+have one header row and 25 fields per data row; the advanced file has two
+header rows and 31 fields per data row. Team names are read from column 1 in
+the statistics files. Historical aliases
+are applied before joining statistics, participant rows, and games data:
+New Jersey Nets to Brooklyn Nets; New Orleans Hornets and New Orleans/Oklahoma
+City Hornets to New Orleans Pelicans; Charlotte Bobcats to Charlotte Hornets;
+LA Clippers to Los Angeles Clippers; Seattle SuperSonics to Oklahoma City
+Thunder; and Vancouver Grizzlies to Memphis Grizzlies.
+
+The ordered `nba-season-v2` feature schema has 51 values:
+
+- Shared (2): `nba_win_loss_percentage`, `nba_simple_rating_system`.
+- Team (19): `team_rank`, `team_games`, `team_minutes_played`,
+  `team_field_goals`, `team_field_goal_attempts`, `team_three_pointers`,
+  `team_three_point_attempts`, `team_two_pointers`,
+  `team_two_point_attempts`, `team_free_throws`,
+  `team_free_throw_attempts`, `team_offensive_rebounds`,
+  `team_defensive_rebounds`, `team_assists`, `team_steals`, `team_blocks`,
+  `team_turnovers`, `team_personal_fouls`, `team_points`.
+- Opponent (19): same order as the team group, with the `team_` prefix
+  replaced by `opponent_`.
+- Advanced (9): `team_age`, `team_wins`, `team_losses`,
+  `team_pythagorean_wins`, `team_pythagorean_losses`,
+  `team_margin_of_victory`, `team_strength_of_schedule`,
+  `team_win_strength`, `team_pythagorean_win_strength`.
+- Games-derived (2): `team_home_win_loss_ratio`,
+  `team_away_win_loss_ratio`.
+
+The two ratios are calculated from final games in the season's games files;
+ties are excluded and a team without usable games data makes the season
+invalid. Participant rows use the `team_name,number_of_victories` header and
+labels 0 through 5.
+
+The schema declares season years 2008–2026 and training years 2008–2025. As
+with NFL, available training years are discovered from numeric data
+subdirectories with the required files, without a fixed year cap. NBA
+simulations use the shared model eligibility, training-fitted preprocessor,
+class-index score aggregation, and ranking CSV output.
+The schema's smoothing multiplicities for labels 0 through 5 are
+`(1, 2, 4, 8, 14, 14)`.
 
 ## 3. Network definition and ML backend contract
 
@@ -586,7 +607,7 @@ The ML adapter MUST expose equivalent operations to:
 5. report backend identity/version and shape information.
 
 The domain owns epoch scheduling, stopping rules, metrics, thresholds, model
-eligibility, event lifecycle, and artifact metadata. The backend MUST NOT
+eligibility, run status, and artifact metadata. The backend MUST NOT
 silently redefine those semantics. A backend conformance suite MUST run
 against every selected library.
 
@@ -611,7 +632,7 @@ Request parameters:
   `numberOfHiddenLayers` is ignored because the layout determines the hidden
   layer count.
 - `HOUR_GLASS` and `TAPERED_TREE` require `numberOfHiddenLayers`, an integer
-  `>= 3` with no default. `networkLayout` is ignored.
+  `>= 3`; the API default is 11. `networkLayout` is ignored.
 - Both generated shapes require the schema's input width `I` to be `>=` its
   output width `O`; otherwise the request is invalid.
 
@@ -619,11 +640,10 @@ Random choices MUST use the explicit run seed, so the same seed and inputs
 always produce the same layout. The resolved full layout and the effective
 hidden-layer count are persisted in the descriptor.
 
-The layout resolver MUST validate: hidden-layer count > 0 and within
-configured limits, every width > 0, first width equals the registered module's
-input width, last width equals its output width, and no arithmetic overflow or
-unbounded allocation. Reject any result outside configured positive-width and
-total-parameter limits.
+The layout resolver validates user-defined layouts with 1–256 hidden layers,
+generated layouts with 3–256 hidden layers, positive widths, schema-matching
+input/output widths, a maximum layer width of 100,000, and a maximum of
+10,000,000 parameters.
 
 **Notation.** `I` and `O` are the schema input and output widths, `H` is the
 hidden-layer count, and `w[1..H]` are the hidden widths; the resolved layout is
@@ -664,33 +684,23 @@ below. Mapping is an adapter responsibility. Unsupported or semantically
 incompatible choices MUST be rejected or reported as an explicit
 limitation; never map to an arbitrary default.
 
-- **Activations:** `TANH`, `CUBE`, `ELU`, `HARDSIGMOID`, `HARDTANH`,
-  `IDENTITY`, `LEAKYRELU`, `RATIONALTANH`, `RELU`, `RELU6`, `RRELU`,
-  `SIGMOID`, `SOFTMAX`, `SOFTPLUS`, `SOFTSIGN`, `RECTIFIEDTANH`, `SELU`,
-  `SWISH`, `THRESHOLDEDRELU`, `GELU`, `MISH`.
-- **Losses:** `MSE`, `L1`, `XENT`, `MCXENT`, `SPARSE_MCXENT`,
-  `SQUARED_LOSS`, `RECONSTRUCTION_CROSSENTROPY`, `NEGATIVELOGLIKELIHOOD`,
-  `COSINE_PROXIMITY`, `HINGE`, `SQUARED_HINGE`, `KL_DIVERGENCE`,
-  `MEAN_ABSOLUTE_ERROR`, `L2`, `MEAN_ABSOLUTE_PERCENTAGE_ERROR`,
-  `MEAN_SQUARED_LOGARITHMIC_ERROR`, `POISSON`, `WASSERSTEIN`.
+- **Hidden activations:** `ELU`, `GELU`, `HARDSIGMOID`, `HARDTANH`,
+  `IDENTITY`, `LEAKYRELU`, `MISH`, `RELU`, `RELU6`, `SELU`, `SIGMOID`,
+  `SOFTMAX`, `SOFTPLUS`, `SOFTSIGN`, `SWISH`, `TANH`.
+- **Output activation:** `SOFTMAX` only.
+- **Loss:** `SPARSE_MCXENT` only.
 - **Optimizers:** `ADA_DELTA`, `ADA_GRAD`, `ADAM`, `ADA_MAX`, `AMS_GRAD`,
-  `NADAM`, `NOOP`, `RMS_PROP`, `SGD`.
-- **Weight initialization:** `DISTRIBUTION`, `ZERO`, `ONES`,
-  `SIGMOID_UNIFORM`, `NORMAL`, `LECUN_NORMAL`, `UNIFORM`, `XAVIER`,
-  `XAVIER_UNIFORM`, `XAVIER_FAN_IN`, `XAVIER_LEGACY`, `RELU`,
-  `RELU_UNIFORM`, `IDENTITY`, `LECUN_UNIFORM`,
-  `VAR_SCALING_NORMAL_FAN_IN`, `VAR_SCALING_NORMAL_FAN_OUT`,
-  `VAR_SCALING_NORMAL_FAN_AVG`, `VAR_SCALING_UNIFORM_FAN_IN`,
-  `VAR_SCALING_UNIFORM_FAN_OUT`, `VAR_SCALING_UNIFORM_FAN_AVG`.
+  `NADAM`, `RMS_PROP`, `SGD`.
+- **Weight initialization:** `LECUN_NORMAL`, `LECUN_UNIFORM`, `NORMAL`,
+  `ONES`, `RELU`, `RELU_UNIFORM`, `UNIFORM`, `XAVIER`, `XAVIER_UNIFORM`,
+  `ZERO`.
 - **Normalization:** `NORMALIZER_STANDARDIZE`,
   `NORMALIZER_ZERO_TO_ONE`, `NORMALIZER_NEGATIVE_ONE_TO_ONE`.
 
-For an n-class classifier, architecture/loss/activation combinations MUST be
-validated as a compatible set. For example, a seven-unit softmax output with
-categorical cross-entropy requires targets and score interpretation consistent
-with that choice. Several listed losses/activations are not appropriate
-for categorical classification; accept them only if a verified supported use
-case exists.
+The output activation and loss are fixed by the classifier backend to softmax
+and sparse categorical cross-entropy, respectively. Training labels are integer
+class indexes. Hidden activation, optimizer, and initializer choices are
+validated against the supported lists above.
 
 ### 3.4 Preprocessing and evaluation
 
@@ -729,22 +739,23 @@ class order. The canonical metric record includes:
 recall, and F1, on a 0–1 scale and remains a reported diagnostic. The
 configured performance threshold is a percentage on a 0–100 scale; save when
 evaluation `networkAccuracy * 100 >= threshold`. Keep the stopping criterion
-and save-threshold score separate. The
-canonical metric definitions above are the replacement contract; do not claim
-numerical metric parity with other ML libraries unless golden confusion matrices confirm
-equivalent aggregation.
+and save-threshold score separate. The active metric definitions above are
+implemented independently of Keras;
+equivalent behavior is covered by unit tests.
 
-**Training and evaluation are two distinct phases.** The replacement MUST
-operate as follows:
+**Training and evaluation are two distinct phases.** The active training
+service operates as follows:
 
 1. *Training phase.* Train one epoch at a time. At every
    `networkEvaluationIndex` epochs, score the network on the **training data**
    and compute the network error as `1 - recall` (macro recall on the training
-   data). If the error is strictly below `maxNetworkError`, training stops
+   data). The dataset is materialized before epoch training, but evaluation
+   features are not used for gradient updates or stopping. If the error is
+   strictly below `maxNetworkError`, training stops
    early and the network is considered trained. Otherwise continue until
-   `maxNumberOfTrainingEpochs`. The evaluation data MUST NOT be read, predicted
-   on, or scored during this phase. This error is the descriptor's
-   `trainingError`.
+   `maxNumberOfTrainingEpochs`. Evaluation features may be loaded and
+   validated before training starts, but are not predicted on or scored during
+   this phase. This error is the descriptor's `trainingError`.
 2. *Evaluation phase.* If and only if training stopped because
    `maxNetworkError` was reached, score the network once on the evaluation
    data and compute the canonical metrics. Evaluation accuracy is compared to
@@ -772,48 +783,28 @@ a code change. Because error is sampled every `networkEvaluationIndex` epochs,
 it can fall from above the target to far below it (even 0) between checks, so
 the stop point may undershoot the target.
 
-**Progress reporting.** Operators need visibility into long training runs.
-If the maximum epochs are reached before training error falls strictly below
-`maxNetworkError`, the server MUST log the final training error, target, and
-readable training confusion matrix at INFO, whether or not the request is a
-batch. Evaluation is not run in this case. Each completed batch iteration logs
-evaluation metrics and its confusion matrix at INFO when evaluation ran;
-otherwise it logs training metrics and the training confusion matrix. It
-explains the threshold decisions and whether the network was saved;
-non-batch detailed metrics remain DEBUG.
-The replacement SHOULD emit progress lines carrying sport, model ID,
-correlation ID, epoch and maximum epochs, training loss, training error,
-training accuracy, `maxNetworkError`, and the decision (continue, monitoring
-only, early stop, maximum epochs reached), and exactly one evaluation line
-(evaluation metrics, performance threshold, whether it qualifies for
-persistence) when the evaluation phase runs. Progress is independent of
-stopping: an optional request property `reportingInterval` (positive integer,
-in epochs) sets the print cadence, defaulting to every 10% of
-`maxNumberOfTrainingEpochs` (every epoch when fewer than ten). Only milestone
-epochs, the stopping epoch, and the final epoch print;
-`networkEvaluationIndex` schedules error checks, never printing, and reporting
-MUST NOT change when training stops. This property is an addition to the existing contract.
+**Progress reporting.** The service emits DEBUG progress at reporting
+milestones, error-check epochs, early stop, and the final epoch. The optional
+`reportingInterval` request field controls milestone cadence; when omitted,
+milestones are approximately every 10% of the epoch limit. A training summary
+at INFO includes training metrics/confusion matrix and, when run, evaluation
+metrics/confusion matrix and the persistence threshold. The service checks
+training error on configured interval epochs and on the final epoch.
 
-Baseline detail: the baseline loop counts epochs from zero and so first checks the
-error after the first epoch, but never checks after the final epoch unless it
-falls on an interval. The replacement MAY additionally check at the final
-epoch; if so it MUST record that choice.
-
-The replacement MUST evaluate using an evaluation set that was not used for
-training. Evaluation rows MUST NOT influence fitted preprocessing or
-gradient updates. Preserve the train/evaluation-year disjointness
-rule. Tournament-year eligibility MUST reject training years and, by default,
-evaluation years; a configuration switch may permit evaluation-year
-prediction, matching the `allow.evaluation.years.for.prediction`
-setting. An artifact manifest records year sets, the switch value, and the
-resolved feature/preprocessing schema.
+Evaluation years MUST be disjoint from training years. Tournament eligibility
+rejects models trained on the requested year and also rejects evaluation-year
+models by default. The tournament service's `allow_evaluation_years_for_prediction`
+option defaults to false and is not exposed as an application setting.
+Persisted manifests include year sets and the resolved feature/preprocessing
+schema.
 
 ### 3.5 Training and persisted-model lifecycle
 
-A single training request MUST:
+A single training request:
 
-1. validate descriptor fields and supported years;
-2. allocate a unique model ID and record a start event/correlation;
+1. validate request fields and require disjoint, nonempty training/evaluation
+   years;
+2. allocate a unique model ID and record a process-local status run/correlation;
 3. resolve the active sport/task configuration and architecture, derive input
    width and output classes from the module (64 inputs and seven outputs for
    NCAA basketball), and create train/evaluation matrices;
@@ -827,20 +818,19 @@ A single training request MUST:
    met, persist the model atomically and return its descriptor; otherwise
    record a distinct completed-below-target outcome, return the unsaved
    training report (no model), and discard the model state;
-8. emit end/failure events and release transient data.
+8. end the status run and release transient data.
 
-The replacement MUST distinguish “completed but target not met” from
-“training failed.” For v1, the single-training endpoint returns an unsaved training
-report for completed-below-target (`networkSaved: false`, with every metric and
-confusion matrix available from the run, on training and, if scored, evaluation data), while the internal service and management events
-retain the precise outcome. No persisted descriptor or model is returned for
-this outcome. Models that do not qualify for persistence MUST
-not be retained after the training request.
+The service distinguishes “completed but target not met” from “training
+failed.” The single-training endpoint returns an unsaved training report for
+completed-below-target (`networkSaved: false`, with training metrics and
+evaluation metrics when evaluation ran). No persisted descriptor or model is
+returned for this outcome. Models that do not qualify for persistence are not
+retained after the training request.
 
 Batch training MUST:
 
 - accept a requested positive number of iterations and bounded total work;
-- use a parent correlation ID and per-iteration IDs/events;
+- use a batch correlation ID and log each iteration number and outcome;
 - generate/reuse dataset preparation only when the schema and preprocessing
   semantics match;
 - create a fresh model ID/seed per iteration;
@@ -848,187 +838,118 @@ Batch training MUST:
   iteration;
 - count persisted models separately from completed/below-threshold/failed
   iterations;
-- report failures explicitly and continue only if the configured batch policy
-  says so;
-- emit started, iteration-finished, terminal, and exception events.
+- report failures explicitly and continue according to batch failure policy;
+- expose lifecycle/progress in the process-local status endpoint.
 
-The baseline batch loop refreshes several configuration fields between
-iterations. The replacement MUST capture an immutable, versioned
-configuration snapshot when each batch is accepted. Subsequent configuration
-updates apply only to batches accepted afterward.
+The batch service captures the immutable training request when a batch is
+accepted. Each iteration receives a fresh model ID and seed; a supplied seed
+increments per iteration. Dataset preparation is reused within that batch
+when the requested sport, years, and smoothing choice match.
 
-## 4. Tournament behavior
+The persisted-model evaluation service is shared internally, but the active
+HTTP evaluation route is currently exposed under NCAABB only.
 
-This section specifies the NCAA basketball tournament behavior implemented by
-the first sport module. The framework may share orchestration for loading
-eligible models and invoking inference, but sport-specific prediction
-aggregation, tie-breaking, bracket/ranking semantics, and rendering MUST be
-owned by the registered sport's tournament plugin. Generic framework code
-MUST NOT impose the NCAA distance formula or NCAA bracket conventions on other
-sports.
+## 4. Tournament simulation behavior
 
-### 4.1 NCAA inference and scoring
+All five registered sports use the shared ranking simulation service, which
+returns team rankings rather than bracket output. The API accepts a tournament
+year and automatically selects the sport's persisted networks. Available
+tournament years are derived from directories with the required season-stat
+files.
 
-Before scoring any tournament request, validate every required input file
-against the sport module's declared CSV contract: header row count,
-data row width, numeric fields (with blank statistics filled with
-zero), team-key uniqueness,
-feature extraction schema, and participant/team resolution. This validation
-MUST run against the configured tournament data used by the request. If a
-required file or row no
-longer matches the contract, fail the whole simulation before model
-prediction or output generation; do not emit partial picks or silently skip
-malformed tournament teams. Emit a correlated failure event with a safe,
-source-located diagnostic.
+Before inference, the service parses and validates the selected season rows,
+including feature width, finite numeric values, team identity, and uniqueness.
+It sorts canonical team names and builds the team feature matrix once. Invalid
+season data fails the simulation before scoring.
 
-For each network ID, load its artifact/descriptor, validate tournament-year
-eligibility, build each tournament team's 64-feature row in a stable order,
-apply the artifact's persisted preprocessor, and obtain exactly seven finite
-class scores/probabilities. Reject malformed output shapes and NaN/infinite
-values.
+The service reads each requested model's JSON manifest before loading weights.
+It filters missing, wrong-sport, malformed-year-metadata, or year-ineligible
+networks and reports the eligible/dropped counts. Networks that fail loading or
+prediction validation are skipped with a warning. The requested tournament
+year cannot be one of the model's training
+years, or evaluation years unless the service option to permit evaluation-year
+prediction is enabled (default false). If no eligible models remain, the
+simulation fails instead of returning an empty ranking.
 
-For prediction vector `p[0..6]`, compute the team's distance score:
+For each team and each model that loads and returns valid predictions, the
+service transforms the feature row with that model's persisted training-fitted
+preprocessor and obtains one finite probability per output class. For a class
+probability vector `p[0..C-1]`, its score is:
 
 ```text
-distance(team, model) = Σ for i=0..6: p[i] * (i + tournamentDistanceFactor)
+score(team, model) = Σ for i=0..C-1: p[i] * (i + tournamentDistanceFactor)
 ```
 
-The default factor is zero. aggregate by **summing** the scores from every
-valid requested network; do not average them.
-Every requested network that passes validation MUST be run and contribute to
-every team's score; a network skipped (missing, corrupt, wrong sport, or with
-the tournament year in its training/evaluation years) contributes nothing to
-any team. Because every team is scored by the same set of valid networks, the
-summed ranking is order-equivalent to a mean ranking, but the reported score is
-the sum, not the mean. A missing, invalid,
-or ineligible model is skipped with an explicit event/result warning. Eligibility
-(sport and training/evaluation years) is determined from the persisted
-`{networkId}.json` metadata before any network is loaded, so a single summary
-reports the number of dropped networks before scoring starts and only eligible
-networks are fetched and scored (the baseline code loads each network before
-checking its years; this is a deliberate optimization). If no
-valid models remain, return a documented failure, not a successful empty
-ranking.
+`tournamentDistanceFactor` defaults to zero. Scores from all eligible models
+are summed for each team. The service sorts and deduplicates model IDs before
+processing; optional worker processes return per-model results for aggregation
+in stable model-ID order. Every model used contributes to every team, and
+changing network-list order does not change the ranking.
 
-Tournament data MUST NOT be normalized by fitting on the tournament
-batch. Use the model's training-fitted preprocessor instead. Model
-results are independent across teams; parallelization is optional, but score
-aggregation MUST be race-free and deterministic. The request's network list
-order MUST NOT change the final aggregate beyond floating-point tolerance.
+The response is a CSV with the header
+`Rank,Team Name,Tournament Score,Average Tournament Score`. Teams are sorted
+by descending aggregate score and canonical team name for ties. Scores are
+formatted to four decimal places; the average column divides the total by the
+number of models actually used. CSV quoting is applied to team names.
 
-### 4.2 Ranking mode
-
-Ranking mode returns a CSV/text table with header:
-
-```text
-Rank,Team Name,Tournament Score,Average Tournament Score
-```
-
-Sort descending by aggregate score and assign ranks starting at one. Use a
-stable secondary key (canonical team name) for ties. Average Tournament Score
-is the aggregate score divided by the number of networks used. Use a
-standards-compliant CSV writer so commas/quotes in names are escaped. The existing implementation formats scores to four decimal places; preserve that format in the
-compatibility response.
-
-The currently enabled 2024 plugin is a ranking plugin and displays
-`2024-25 (Ranking)`. It obtains NCAA season rows and produces team scores;
-its bracket-coordinate-map method is unsupported.
-
-### 4.3 Bracket mode
-
-Bracket plugins define tournament-year metadata, seed/team-to-coordinate
-mapping, a game-template, and a result-template. A game-template line contains
-two coordinate triples, for example `[region,round,index],[region,round,index]`.
-Comments beginning with `#` are ignored. Invalid coordinates, missing
-season-data entries, or invalid graph transitions MUST fail with the line or
-game identity.
-
-For each template game, compare the two teams' aggregate distance scores. The
-higher score advances. A tie is resolved by a deterministic policy. The possession-arrow policy begins with the home team and alternates the selected
-side on each tie; preserving that policy requires a test and an explicit
-tie-break setting. Every advancement updates the winner's next coordinate and
-preserves the team-season-record mapping.
-
-Render the result template by replacing coordinate cells with winning team
-names. Include the tournament display name as the first output row. For
-non-opening-round cells, the output includes the winner's distance score
-formatted to five decimal places and removes the text `NCAA` from the display
-name; opening-round cells have no votes and display only the name. Make these
-formatting rules explicit in output tests.
-
-The baseline includes several bracket plugin implementations (2009, 2010,
-2013, 2016–2018, 2020–2023, including 2022B) as well as a 2024 ranking plugin,
-but registers only 2024. The replacement MUST not activate old plugins by
-accident. The active registry, human-readable name, output type, data
-requirements, and fixture for every enabled year MUST be explicit.
+NFL may log a retrospective playoff comparison when `playoff_results.csv` is
+available. This is diagnostic output and does not change the ranking response
+or model scores.
 
 ## 5. Configuration and defaults
 
-Configuration is sport-scoped with a generic fallback in the baseline design.
-The replacement SHOULD load one validated immutable configuration snapshot
-from deployment configuration, with optional sport-specific overrides. Do not
-depend on the old remote properties REST endpoint.
+The backend loads deployment settings from environment variables with the
+`SPORTSNEURD_` prefix (and `.env`), using validated defaults. Training options
+are supplied per API request. The request DTO defaults and service-level
+settings are:
 
-Property names and defaults:
-
-| Setting | Default / note |
+| Setting | Default |
 |---|---|
-| `beta.1.decay.scale.value` | `0.9` |
-| `beta.2.decay.scale.value` | `0.999`; Adam-family mapping appears to use beta-1 scale for beta-2 as well; verify before relying on it |
-| `epoch.stats.index.count` | `100` |
-| `learning.rule.learning.rate` | `1.0`, then optimizer-specific scaling |
-| `l2.regularization.lambda` | `0.0005` |
-| `learning.rule.momentum.max` | `0.25`; no use found in the inspected training path |
-| `loss.function.choice` | `MCXENT` |
-| `max.training.epochs` | `1000` |
-| `max.network.error` | `0.01` |
-| `number.batch.iterations` | `10` |
-| `network.evaluation.index` | `10`; MUST be positive |
-| `stats.show.eval` | `false` |
-| `networkStructureAlgorithms` | no default; the request MUST name one of `HOUR_GLASS`, `TAPERED_TREE`, `USER_DEFINED`, `USER_DEFINED_RAND` |
-| `normalizers` | no usable default; lookup may return an empty list |
-| `normalize.across.all.season.data` | `true`; no use found in inspected pipeline |
-| `number.of.hidden.layers` | no default; required (integer `>= 3`) for `HOUR_GLASS` and `TAPERED_TREE`, ignored for `USER_DEFINED[_RAND]` |
-| `output.layer.activation` | `SOFTMAX` |
-| `output.layer.loss.function` | `NEGATIVELOGLIKELIHOOD` |
-| `performance.threshold` | `70` percent |
-| `updaters` | no usable default; lookup may return an empty list |
-| `use.all.season.data.for.tournament` | `true`; no use found in inspected pipeline |
-| `weight.init.choice` | `XAVIER_UNIFORM` |
-| `simple.cache.ttl.minutes` | `1440` |
-| `user.defined.network.structure` | absent/empty |
-| `smooth.training.data` | `false` |
-| `smooth.evaluation.data` | `true` |
-| `allow.evaluation.years.for.prediction` | `false` |
-| `tournament.distance.factor` | `0` |
-| remote properties cache timeout | minimum `5000` ms; actual default is external |
+| `bind_host` | `127.0.0.1` |
+| `port_start` / `port_end` | `8287` / `8400` |
+| `resource_root` | `resources` |
+| `cors_allowed_origins` | `["http://localhost:3000"]` |
+| `performance_threshold` service fallback | `70` percent |
+| `max_request_body_bytes` | 1,048,576 |
+| `shutdown_deadline_seconds` | 30 |
+| `batch_workers` / `simulation_workers` | 1 / 4 |
+| `batch_queue_capacity` / `max_batch_iterations` | 10 / 10,000 |
+| `tournament_distance_factor` | 0 |
+| `smooth_training_data` / `smooth_evaluation_data` | false / true |
+| `odds_schedule_sports` / `download_schedule_sports` | `["NBA", "NFL"]` |
+| `process_manager` | false |
+| `worker_idle_hours` / `worker_lease_seconds` | 24 / 900 |
+| training/access log levels | `INFO` / `INFO` |
 
-The list-valued algorithm/normalizer/updater properties are operationally
-required by the current refresh path, even though no defaults are declared for them in
-the property definitions. The new implementation MUST either provide explicit safe
-defaults or fail startup with a clear missing/invalid-setting diagnostic.
-Document every chosen default, validate ranges and cross-field combinations,
-and test both defaulting and invalid configuration.
+The training API request defaults to 11 hidden layers, 1000 epochs,
+`networkEvaluationIndex=1`, `maxNetworkError=0.02`,
+`networkPerformanceThreshold=51`, standardization, ReLU hidden activation,
+softmax output, sparse categorical cross-entropy, Adam, Xavier uniform
+initialization, learning rate 0.001, L2 0.001, and no shuffling. The
+`networkStructureAlgorithm` is required. The training/evaluation smoothing
+fields default to the service settings above when omitted. Batch iteration
+count is required.
 
-### 5.1 Replacement operational settings
-
-These settings are new in the replacement. They have no equivalent in the table above.
-
-| Setting | Default | Note |
-|---|---|---|
-| `sportsnet.port.start` | `8287` | First port tried at startup. |
-| `sportsnet.port.end` | `8400` | Last port tried, inclusive. Startup fails if none is free. |
-| `sportsnet.cors.allowed-origins` | `["http://localhost:3000"]` | Origins allowed by CORS. The default is the Next.js development server. |
+The UI is separately configured through `NEXT_PUBLIC_SPORTSNEURD_*`
+environment variables. Its defaults include API base URL `http://localhost`,
+port range 8287–8400, port probe timeout 500 ms, poll interval 2000 ms, and
+sport list `mlb,nfl,ncaabb,cfb,nba`. Optional season downloads and odds
+downloads require `BALLDONTLIE_API_TOKEN` and `SPORTSNEURD_THEODDSAPI_KEY`,
+respectively. Scheduled downloads are enabled only when the corresponding
+credential is present.
 
 ## 6. Implementation map
 
-Responsibilities map to these modules in the Python application under `python-app/src/sportsneurd/`:
+Responsibilities map to these modules in `python-app/src/sportsneurd/`:
 
-- Feature definition/parser and participant years/classes: `sports/ncaabb/csv_repository.py`.
-- Domain types: `domain/models.py`, `domain/schemas.py`, `domain/layouts.py`.
-- Sport registry and sport modules: `sports/registry.py`, `sports/*/module.py`.
-- Training and batch workflow: `application/training.py`, `application/batch.py`.
-- Tournament execution: `application/tournament.py`.
-- Model metadata and option enums: `domain/models.py`.
-- Network/backend and file/HTTP utilities: `adapters/keras_backend.py`, `adapters/filesystem_resources.py`.
-- Resource and artifact behavior: `adapters/model_repository.py`, `adapters/filesystem_resources.py`.
+- Sport schemas/parsers: `sports/*/module.py`, `sports/*/csv_repository.py`.
+- Domain types, feature preprocessing, metrics, and layouts: `domain/`.
+- Sport registry and filesystem dataset/cache: `sports/registry.py`,
+  `adapters/filesystem_resources.py`.
+- Training, batch, evaluation, and ranking simulation:
+  `application/training.py`, `application/batch.py`,
+  `application/evaluation.py`, and `application/tournament.py`.
+- Keras backend and model artifact storage: `adapters/keras_backend.py` and
+  `adapters/model_repository.py`.
+- FastAPI app composition and status: `main.py`, `status.py`, and `api/`.
+- Next.js UI: `ui-app/app/`, `ui-app/components/`, and `ui-app/lib/`.

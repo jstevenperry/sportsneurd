@@ -2,14 +2,15 @@
 
 SportsNeurd is a sports network prediction system. It trains neural networks on
 team season statistics and uses them to predict how far each team will go in a
-tournament. It supports NCAA basketball (`ncaabb`), MLB (`mlb`), and NFL (`nfl`).
+tournament. It supports NCAA basketball (`ncaabb`), MLB (`mlb`), NFL (`nfl`),
+college football (`cfb`), and NBA (`nba`).
 
 The project has two parts:
 
 - **`python-app/`**: the FastAPI backend that trains, saves, and evaluates
   networks, runs tournament simulations, and serves the HTTP API.
-- **`ui-app/`**: a Next.js control app that finds running SportsNeurd backend
-  processes, shows their runs, and starts training, batch, and simulation jobs.
+- **`ui-app/`**: a Next.js control app for predictions, network analytics,
+  backend processes, training, simulations, and data downloads.
 
 Other directories:
 
@@ -30,7 +31,7 @@ uv run sportsneurd
 The server binds to the first free port in the range `8287`–`8400` on
 `127.0.0.1` and logs the chosen port at startup. See
 [`python-app/README.md`](python-app/README.md) for configuration and the
-`SPORTSNEURD_` environment variables.
+`SPORTSNEURD_` environment variables, including the optional managed-worker mode.
 
 ## Run the UI
 
