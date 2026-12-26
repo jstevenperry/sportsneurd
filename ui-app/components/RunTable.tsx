@@ -117,7 +117,7 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
               {run.runType === "DOWNLOAD" && run.state === "RUNNING" && (
                 <>
                   {" "}
-                  (<DownloadEta progress={run.progress} now={now} />)
+                  (<DownloadEta progress={run.progress} sport={run.sport} now={now} />)
                 </>
               )}
             </dd>
@@ -307,12 +307,13 @@ function DismissButton({ baseUrl, port, correlationId, fetchImpl }: DismissButto
 
 interface DownloadEtaProps {
   progress: { current: number; total: number } | null;
+  sport: string | null;
   now: number;
 }
 
 // Counts down from the last progress change. Remaining work is
-// (total - current) requests at the throttle interval.
-function DownloadEta({ progress, now }: DownloadEtaProps) {
+// (total - current) requests at the sport's throttle interval.
+function DownloadEta({ progress, sport, now }: DownloadEtaProps) {
   const current = progress?.current ?? 0;
   const total = progress?.total ?? 0;
   const [anchor, setAnchor] = useState({ current, total, at: now });
@@ -323,7 +324,7 @@ function DownloadEta({ progress, now }: DownloadEtaProps) {
   if (!progress || progress.total <= 0) return <>Calculating…</>;
   const elapsed = Math.max(0, Math.floor((now - anchor.at) / 1000));
   const remaining =
-    downloadEtaSeconds(progress.current, progress.total) - elapsed;
+    downloadEtaSeconds(progress.current, progress.total, sport) - elapsed;
   return <>{formatDuration(remaining)} remaining</>;
 }
 

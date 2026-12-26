@@ -22,13 +22,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from sportsneurd.adapters.balldontlie import RequestThrottle, request_interval_from_env
+from sportsneurd.adapters.balldontlie import RequestThrottle, request_interval_for_sport
 from sportsneurd.adapters.filesystem_resources import FilesystemDatasetProvider
 from sportsneurd.adapters.keras_backend import KerasBackend
 from sportsneurd.adapters.model_repository import FilesystemModelRepository
 from sportsneurd.api.admin import create_admin_router, create_odds_router
 from sportsneurd.api.cfb import create_sport_router as create_cfb_router
-from sportsneurd.api.common import install_error_handlers
+from sportsneurd.api.common import UnhandledErrorMiddleware, install_error_handlers
 from sportsneurd.api.mlb import create_sport_router as create_mlb_router
 from sportsneurd.api.nba import create_sport_router as create_nba_router
 from sportsneurd.api.ncaabb import create_sport_router as create_ncaabb_router
@@ -72,6 +72,7 @@ from sportsneurd.ports import NoFreePortError, bind_first_free_port
 from sportsneurd.sports.cfb.module import CFB
 from sportsneurd.sports.mlb.module import MLB
 from sportsneurd.sports.nba.csv_repository import canonicalize_team
+from sportsneurd.sports.ncaabb.team_names import ncaabb_team_key
 from sportsneurd.sports.nba.module import NBA
 from sportsneurd.sports.ncaabb.module import NCAABB
 from sportsneurd.sports.nfl.module import NFL
@@ -283,6 +284,7 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     )
     if lifecycle:
         app.add_middleware(WorkerActivityMiddleware, lifecycle=lifecycle)
+    app.add_middleware(UnhandledErrorMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_allowed_origins,
@@ -547,8 +549,9 @@ def create_application() -> FastAPI:
     downloads = DownloadService(
         resource_root=settings.resource_root,
         api_token=os.environ.get("BALLDONTLIE_API_TOKEN"),
-        throttle=RequestThrottle(request_interval_from_env(os.environ)),
+        throttle=RequestThrottle(),
         status=status,
+        request_interval_for=lambda sport: request_interval_for_sport(sport, os.environ),
     )
     daily_jobs: list[DailyJob | SlotJob] = []
     if os.environ.get("SPORTSNEURD_THEODDSAPI_KEY"):
@@ -594,6 +597,7 @@ def create_application() -> FastAPI:
         predictions=predictions_source(
             provider.data_root,
             {"NBA": canonicalize_team},
+            team_keys={"NCAABB": ncaabb_team_key},
         ),
         odds=odds,
         daily_scheduler=daily_scheduler,

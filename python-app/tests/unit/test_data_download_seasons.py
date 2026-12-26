@@ -103,6 +103,7 @@ def make_service(
         transport=httpx.MockTransport(handler),
         today=lambda: TODAY,
         clock=clock.time,
+        sleep=clock.sleep,
     )
 
 
@@ -234,7 +235,9 @@ def test_empty_team_is_skipped_while_other_teams_write_data(tmp_path: Path) -> N
     assert not (season_dir / "NO_DATA").exists()
 
 
-def test_season_where_every_team_fails_writes_no_data_marker(tmp_path: Path) -> None:
+def test_season_where_every_team_fails_does_not_write_no_data_marker(
+    tmp_path: Path,
+) -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/teams"):
             return json_response({"data": [team(1, "BUF"), team(2, "MIA")]})
@@ -247,7 +250,7 @@ def test_season_where_every_team_fails_writes_no_data_marker(tmp_path: Path) -> 
 
     season_dir = tmp_path / "NFL" / "data" / "2008"
     assert snapshot["failedRequests"] == 2
-    assert (season_dir / "NO_DATA").is_file()
+    assert not (season_dir / "NO_DATA").exists()
 
 
 def test_season_with_no_data_marker_is_skipped_without_requests(

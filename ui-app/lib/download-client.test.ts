@@ -1,11 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  downloadEtaSeconds,
   downloadYearOptions,
   fetchDownloadJob,
   seasonParam,
   startDownload,
   startOddsDownload,
 } from "@/lib/download-client";
+
+describe("downloadEtaSeconds", () => {
+  it("uses the 1 second NCAABB interval and the 15 second default for other sports", () => {
+    expect(downloadEtaSeconds(0, 4, "NCAABB")).toBe(5);
+    expect(downloadEtaSeconds(0, 4, "nba")).toBe(75);
+    expect(downloadEtaSeconds(0, 4)).toBe(75);
+  });
+});
 
 describe("startOddsDownload", () => {
   it("posts the sport and returns the synchronous outcome and message", async () => {

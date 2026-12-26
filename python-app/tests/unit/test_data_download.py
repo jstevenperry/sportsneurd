@@ -16,6 +16,9 @@ import pytest
 from sportsneurd.adapters.balldontlie import RequestThrottle
 from sportsneurd.application.data_download import (
     _NBA_RULES,
+    RATE_LIMIT_MAX_ATTEMPTS,
+    RATE_LIMITED_REQUEST_INTERVAL_SECONDS,
+    TRANSPORT_BACKOFF_SECONDS,
     ActiveDownloadJobError,
     DownloadService,
     MissingApiTokenError,
@@ -150,6 +153,7 @@ def make_service(
         transport=httpx.MockTransport(handler),
         today=lambda: TODAY,
         clock=clock.time,
+        sleep=clock.sleep,
     )
 
 
@@ -267,12 +271,50 @@ def test_throttles_every_request_including_teams(tmp_path: Path) -> None:
         assert later - earlier >= 15.0
 
 
+def test_gap_widens_to_rate_limited_interval_after_first_429(tmp_path: Path) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+    game_calls = {"count": 0}
+
+    def games(request: httpx.Request) -> httpx.Response:
+        game_calls["count"] += 1
+        if game_calls["count"] == 1:
+            return json_response({"error": "Too many requests"}, status=429)
+        return json_response({"data": [], "meta": {"next_cursor": None}})
+
+    handler = router(
+        lambda: json_response(teams_body(["BUF", "MIA"])),
+        games,
+        recorder,
+        clock,
+    )
+    service = DownloadService(
+        resource_root=tmp_path,
+        api_token=TOKEN,
+        throttle=RequestThrottle(1.0, clock=clock.time, sleep=clock.sleep),
+        transport=httpx.MockTransport(handler),
+        today=lambda: TODAY,
+        clock=clock.time,
+        sleep=clock.sleep,
+        request_interval_for=lambda sport: 1.0,
+    )
+
+    job = service.start("nfl", 2008)
+    snapshot = wait_for_job(service, job.job_id)
+
+    times = [when for when, _ in recorder.requests]
+    assert snapshot["state"] == "succeeded"
+    assert len(times) == 4
+    assert times[1] - times[0] == pytest.approx(1.0)
+    assert times[3] - times[2] == pytest.approx(1.25)
+
+
 def test_listed_status_on_games_stops_entire_run(tmp_path: Path) -> None:
     clock = FakeClock()
     recorder = Recorder()
 
     def games(request: httpx.Request) -> httpx.Response:
-        return json_response({"error": "Too many requests"}, status=429)
+        return json_response({"error": "Unauthorized"}, status=401)
 
     handler = router(
         lambda: json_response(teams_body(["BUF", "MIA", "NYJ"])),
@@ -287,10 +329,95 @@ def test_listed_status_on_games_stops_entire_run(tmp_path: Path) -> None:
 
     assert snapshot["state"] == "failed"
     assert recorder.paths() == ["/nfl/v1/teams", "/nfl/v1/games"]
-    assert "429" in str(snapshot["lastError"])
+    assert "401" in str(snapshot["lastError"])
     assert "/nfl/v1/games" in str(snapshot["lastError"])
     assert not (tmp_path / "NFL" / "data" / "2008" / "games_BUF.json").exists()
     assert not (tmp_path / "NFL" / "data" / "2008" / "games_MIA.json").exists()
+
+
+def test_rate_limited_request_is_retried_after_retry_after_header(
+    tmp_path: Path,
+) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+    game_calls = {"count": 0}
+
+    def games(request: httpx.Request) -> httpx.Response:
+        game_calls["count"] += 1
+        if game_calls["count"] == 1:
+            return httpx.Response(
+                429, headers={"Retry-After": "7"}, json={"error": "slow down"}
+            )
+        return json_response({"data": [], "meta": {"next_cursor": None}})
+
+    handler = router(
+        lambda: json_response(teams_body(["BUF"])),
+        games,
+        recorder,
+        clock,
+    )
+    service = make_service(tmp_path, handler, clock)
+
+    job = service.start("nfl", 2008)
+    snapshot = wait_for_job(service, job.job_id)
+
+    assert snapshot["state"] == "succeeded"
+    assert game_calls["count"] == 2
+    assert 7.0 in clock.sleeps
+
+
+def test_persistent_rate_limit_stops_after_bounded_retries(tmp_path: Path) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+
+    def games(request: httpx.Request) -> httpx.Response:
+        return json_response({"error": "Too many requests"}, status=429)
+
+    handler = router(
+        lambda: json_response(teams_body(["BUF", "MIA"])),
+        games,
+        recorder,
+        clock,
+    )
+    service = make_service(tmp_path, handler, clock)
+
+    job = service.start("nfl", 2008)
+    snapshot = wait_for_job(service, job.job_id)
+
+    games_calls = [path for path in recorder.paths() if path == "/nfl/v1/games"]
+    assert snapshot["state"] == "failed"
+    assert len(games_calls) == RATE_LIMIT_MAX_ATTEMPTS
+    assert all(delay in clock.sleeps for delay in (0.5, 1.0, 2.0, 4.0))
+    assert "429" in str(snapshot["lastError"])
+    assert "/nfl/v1/games" in str(snapshot["lastError"])
+    assert not (tmp_path / "NFL" / "data" / "2008" / "games_BUF.json").exists()
+
+
+def test_transport_error_waits_before_retrying(tmp_path: Path) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+    game_calls = {"count": 0}
+
+    def games(request: httpx.Request) -> httpx.Response:
+        game_calls["count"] += 1
+        if game_calls["count"] == 1:
+            raise httpx.ConnectError("temporary DNS failure", request=request)
+        return json_response({"data": [], "meta": {"next_cursor": None}})
+
+    handler = router(
+        lambda: json_response(teams_body(["BUF"])),
+        games,
+        recorder,
+        clock,
+    )
+    service = make_service(tmp_path, handler, clock)
+
+    job = service.start("nfl", 2008)
+    snapshot = wait_for_job(service, job.job_id)
+
+    assert snapshot["state"] == "succeeded"
+    assert game_calls["count"] == 2
+    assert TRANSPORT_BACKOFF_SECONDS in clock.sleeps
 
 
 def test_listed_status_on_teams_stops_before_any_games(tmp_path: Path) -> None:
@@ -1139,3 +1266,200 @@ def test_games_file_without_existing_copy_is_not_archived(tmp_path: Path) -> Non
     wait_for_job(service, job.job_id)
 
     assert not (tmp_path / "NFL" / "data" / "2008" / "archive").exists()
+
+
+def ncaabb_team(
+    team_id: int, abbreviation: str | None, conference_id: int | None = 1
+) -> dict[str, Any]:
+    return {
+        "id": team_id,
+        "conference_id": conference_id,
+        "name": "Blue Devils",
+        "full_name": f"College {team_id} Blue Devils",
+        "college": f"College {team_id}",
+        "abbreviation": abbreviation,
+    }
+
+
+def ncaabb_games_body(season: int, team_abbr: str, team_id: int) -> dict[str, Any]:
+    home = ncaabb_team(team_id, team_abbr)
+    visitor = ncaabb_team(team_id + 100, "OPP")
+    return {
+        "data": [
+            {
+                "id": team_id * 10,
+                "date": "2008-11-11T00:00:00.000Z",
+                "season": season,
+                "status": "post",
+                "status_state": "final",
+                "period": 0,
+                "home_team": home,
+                "visitor_team": visitor,
+                "home_score": 80,
+                "away_score": 49,
+                "home_score_h1": 46,
+                "away_score_h1": 22,
+                "home_score_h2": 34,
+                "away_score_h2": 27,
+                "home_score_ot": None,
+                "away_score_ot": None,
+                "home_ot_scores": None,
+                "away_ot_scores": None,
+            }
+        ],
+        "meta": {"next_cursor": None, "per_page": 100},
+    }
+
+
+def test_ncaabb_download_keeps_only_conference_teams_with_clean_abbreviations(
+    tmp_path: Path,
+) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+    raw_teams = [
+        ncaabb_team(1, "DUKE"),
+        ncaabb_team(2, "UNC"),
+        ncaabb_team(3, "NOCONF", conference_id=None),
+        ncaabb_team(4, None),
+        ncaabb_team(5, "W&M"),
+        ncaabb_team(6, "M OH"),
+    ]
+    abbreviations = {1: "DUKE", 2: "UNC"}
+
+    def games(request: httpx.Request) -> httpx.Response:
+        team_id = team_id_of(request)
+        body = ncaabb_games_body(
+            season=2008, team_abbr=abbreviations[team_id], team_id=team_id
+        )
+        other = 3 - team_id
+        body["data"][0]["visitor_team"] = ncaabb_team(other, abbreviations[other])
+        return json_response(body)
+
+    handler = router(
+        lambda: json_response({"data": raw_teams}),
+        games,
+        recorder,
+        clock,
+    )
+    service = make_service(tmp_path, handler, clock)
+
+    job = service.start("ncaabb", 2008)
+    snapshot = wait_for_job(service, job.job_id)
+
+    assert snapshot["state"] == "succeeded"
+    written = json.loads((tmp_path / "NCAABB" / "data" / "teams.json").read_text())
+    assert [entry["abbreviation"] for entry in written["data"]] == ["DUKE", "UNC"]
+    requested = [
+        team_id_of(request)
+        for _, request in recorder.requests
+        if request.url.path.endswith("/games")
+    ]
+    assert requested == [1, 2]
+    assert (tmp_path / "NCAABB" / "data" / "2008" / "games_DUKE.json").is_file()
+    assert (tmp_path / "NCAABB" / "data" / "2008" / "games_UNC.json").is_file()
+
+
+def test_ncaabb_uses_ncaab_endpoints_and_page_size(tmp_path: Path) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+    handler = router(
+        lambda: json_response({"data": [ncaabb_team(1, "DUKE")]}),
+        lambda request: json_response(
+            ncaabb_games_body(season=2008, team_abbr="DUKE", team_id=1)
+        ),
+        recorder,
+        clock,
+    )
+    service = make_service(tmp_path, handler, clock)
+
+    job = service.start("ncaabb", 2008)
+    wait_for_job(service, job.job_id)
+
+    assert recorder.paths() == ["/ncaab/v1/teams", "/ncaab/v1/games"]
+    _, games_request = recorder.requests[1]
+    assert games_request.url.params.get_list("per_page") == ["100"]
+    assert games_request.url.params.get_list("seasons[]") == ["2008"]
+
+
+def test_ncaabb_game_against_null_abbreviation_opponent_is_kept(tmp_path: Path) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+    games_body = ncaabb_games_body(season=2008, team_abbr="JAX", team_id=1)
+    games_body["data"][0]["visitor_team"]["abbreviation"] = None
+    handler = router(
+        lambda: json_response({"data": [ncaabb_team(1, "JAX")]}),
+        lambda request: json_response(games_body),
+        recorder,
+        clock,
+    )
+    service = make_service(tmp_path, handler, clock)
+
+    job = service.start("ncaabb", 2008)
+    snapshot = wait_for_job(service, job.job_id)
+
+    assert snapshot["state"] == "succeeded"
+
+
+def test_ncaabb_drops_games_against_teams_outside_d1(tmp_path: Path) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+    abbreviations = {1: "DUKE", 2: "UNC"}
+
+    def games(request: httpx.Request) -> httpx.Response:
+        team_id = team_id_of(request)
+        body = ncaabb_games_body(
+            season=2008, team_abbr=abbreviations[team_id], team_id=team_id
+        )
+        other = 3 - team_id
+        body["data"][0]["visitor_team"] = ncaabb_team(other, abbreviations[other])
+        non_d1_game = json.loads(json.dumps(body["data"][0]))
+        non_d1_game["id"] = 999
+        non_d1_game["visitor_team"] = ncaabb_team(500, "OPP")
+        body["data"].append(non_d1_game)
+        return json_response(body)
+
+    handler = router(
+        lambda: json_response(
+            {"data": [ncaabb_team(1, "DUKE"), ncaabb_team(2, "UNC")]}
+        ),
+        games,
+        recorder,
+        clock,
+    )
+    service = make_service(tmp_path, handler, clock)
+
+    job = service.start("ncaabb", 2008)
+    snapshot = wait_for_job(service, job.job_id)
+
+    assert snapshot["state"] == "succeeded"
+    written = json.loads(
+        (tmp_path / "NCAABB" / "data" / "2008" / "games_DUKE.json").read_text()
+    )
+    assert [game["id"] for game in written["data"]] == [10]
+
+
+def test_ncaabb_requests_are_spaced_one_second_apart(tmp_path: Path) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+    abbreviations = {1: "DUKE", 2: "UNC"}
+    handler = router(
+        lambda: json_response(
+            {"data": [ncaabb_team(1, "DUKE"), ncaabb_team(2, "UNC")]}
+        ),
+        lambda request: json_response(
+            ncaabb_games_body(
+                season=2008,
+                team_abbr=abbreviations[team_id_of(request)],
+                team_id=team_id_of(request),
+            )
+        ),
+        recorder,
+        clock,
+    )
+    service = make_service(tmp_path, handler, clock)
+
+    job = service.start("ncaabb", 2008)
+    wait_for_job(service, job.job_id)
+
+    assert len(recorder.requests) == 3
+    assert clock.sleeps == [1.0, 1.0]

@@ -19,6 +19,7 @@ from sportsneurd.adapters.balldontlie import (
     BALLDONTLIE_BASE_URL,
     BalldontlieClient,
     RequestThrottle,
+    request_interval_for_sport,
 )
 from sportsneurd.domain.errors import (
     ConflictError,
@@ -32,6 +33,10 @@ logger = logging.getLogger(__name__)
 
 LISTED_STATUS_CODES = frozenset({400, 401, 404, 406, 429, 500, 503})
 MAX_RETRIES = 2
+RATE_LIMIT_MAX_ATTEMPTS = 5
+RATE_LIMIT_BACKOFF_SECONDS = 0.5
+RATE_LIMITED_REQUEST_INTERVAL_SECONDS = 1.25
+TRANSPORT_BACKOFF_SECONDS = 2.0
 NO_DATA_FILE = "NO_DATA"
 ALL_SEASONS_TOKEN = "ALL"
 ALL_SEASONS_FIRST_YEAR = 2000
@@ -48,6 +53,24 @@ class _SportRules:
     side_keys: tuple[str, str]
     period_names: tuple[str, ...]
     page_size: int | None = None
+    score_fields: tuple[str, str] = ("home_team_score", "visitor_team_score")
+    period_fields: tuple[str, ...] = ()
+    requires_postseason: bool = True
+    team_filter: Callable[[dict[str, Any]], bool] | None = None
+    # Opponent abbreviations may be null even when the sport requires one.
+    nullable_opponent_abbreviation: bool = False
+    # Keep only games whose home and visitor teams are both in the downloaded team list.
+    limit_games_to_listed_teams: bool = False
+
+
+def _is_ncaabb_download_team(item: dict[str, Any]) -> bool:
+    """Keep only teams with a conference and a letters-and-digits abbreviation."""
+    abbreviation = item.get("abbreviation")
+    return (
+        item.get("conference_id") is not None
+        and isinstance(abbreviation, str)
+        and _ABBREVIATION_PATTERN.fullmatch(abbreviation) is not None
+    )
 
 
 _NFL_RULES = _SportRules(
@@ -63,10 +86,40 @@ _NBA_RULES = _SportRules(
     period_names=("q1", "q2", "q3", "q4", "ot1", "ot2", "ot3"),
     page_size=100,
 )
+_NCAABB_RULES = _SportRules(
+    team_string_fields=("name", "full_name"),
+    game_fields=(),
+    side_keys=("home_team", "visitor_team"),
+    period_names=(),
+    page_size=100,
+    score_fields=("home_score", "away_score"),
+    nullable_opponent_abbreviation=True,
+    period_fields=(
+        "home_score_h1",
+        "away_score_h1",
+        "home_score_h2",
+        "away_score_h2",
+        "home_score_ot",
+        "away_score_ot",
+    ),
+    requires_postseason=False,
+    team_filter=_is_ncaabb_download_team,
+    limit_games_to_listed_teams=True,
+)
 
 
 def _rules_for(sport: str) -> _SportRules:
-    return _NBA_RULES if sport.upper() == "NBA" else _NFL_RULES
+    upper = sport.upper()
+    if upper == "NBA":
+        return _NBA_RULES
+    if upper == "NCAABB":
+        return _NCAABB_RULES
+    return _NFL_RULES
+
+
+def _api_sport(sport: str) -> str:
+    """Return the balldontlie path segment for a sport (NCAABB is served as ncaab)."""
+    return "ncaab" if sport.upper() == "NCAABB" else sport.lower()
 
 
 class MissingApiTokenError(SportsneurdError):
@@ -202,10 +255,16 @@ class DownloadService:
         today: Callable[[], date] = date.today,
         clock: Callable[[], float] = time.monotonic,
         status: StatusService | None = None,
+        request_interval_for: Callable[[str], float] | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._resource_root = resource_root
         self._api_token = api_token
         self._throttle = throttle
+        self._sleep = sleep
+        self._request_interval_for = request_interval_for or (
+            lambda sport: request_interval_for_sport(sport, {})
+        )
         self._transport = transport
         self._base_url = base_url
         self._today = today
@@ -284,6 +343,7 @@ class DownloadService:
             throttle=self._throttle,
             base_url=self._base_url,
             transport=self._transport,
+            interval_seconds=self._request_interval_for(job.sport),
         )
         try:
             self._download(job, client)
@@ -338,7 +398,7 @@ class DownloadService:
             )
 
     def _download(self, job: DownloadJob, client: BalldontlieClient) -> None:
-        api_sport = job.sport.lower()
+        api_sport = _api_sport(job.sport)
         sport_data_dir = self._resource_root / job.sport.upper() / "data"
         sport_data_dir.mkdir(parents=True, exist_ok=True)
 
@@ -349,8 +409,10 @@ class DownloadService:
             raise _StopRun(f"teams request failed after retries: {job.last_error}")
         rules = _rules_for(job.sport)
         teams_body = _parse_json(teams_response, None)
+        teams_body, teams_content = _apply_team_filter(
+            teams_body, teams_response.content, rules
+        )
         teams = _validate_teams(teams_body, rules)
-        teams_content = teams_response.content
         with job._lock:
             job.progress_total = len(teams) * len(job.seasons)
         logger.info(
@@ -391,6 +453,7 @@ class DownloadService:
             return
 
         season_has_data = False
+        season_failed = False
         for team_id, abbreviation in teams:
             if job._cancel.is_set():
                 raise _Cancelled()
@@ -405,6 +468,7 @@ class DownloadService:
                 job, client, season, team_id, abbreviation, rules
             )
             if fetched is None:
+                season_failed = True
                 with job._lock:
                     job.failed_teams.append(
                         {
@@ -416,6 +480,10 @@ class DownloadService:
                     )
                 continue
             payload, raw_content = _check_games(fetched, season, abbreviation, rules)
+            if rules.limit_games_to_listed_teams:
+                payload, raw_content = _limit_games_to_teams(
+                    payload, {team_id for team_id, _ in teams}
+                )
             if not payload["data"]:
                 logger.info(
                     "no games returned season=%d team_id=%d abbreviation=%s",
@@ -448,7 +516,7 @@ class DownloadService:
                 len(payload["data"]),
             )
 
-        if not season_has_data:
+        if not season_has_data and not season_failed:
             _write_atomic(
                 season_dir / NO_DATA_FILE,
                 f"No game data returned by provider for season {season}.\n".encode(),
@@ -470,7 +538,7 @@ class DownloadService:
 
         Follows meta.next_cursor until it is null. Returns None when a request fails.
         """
-        api_sport = job.sport.lower()
+        api_sport = _api_sport(job.sport)
         data: list[Any] = []
         seen_cursors: set[int] = set()
         cursor: int | None = None
@@ -536,34 +604,61 @@ class DownloadService:
         query = " ".join(f"{key}={value}" for key, value in params)
         scope = f"{context} path={path} query={query}".rstrip()
         failure = ""
-        for attempt in range(1, attempts + 1):
+        failures = 0
+        rate_limit_hits = 0
+        while failures < attempts:
             if job._cancel.is_set():
                 raise _Cancelled()
             try:
                 response = client.get(path, params)
             except httpx.TransportError as error:
+                failures += 1
                 failure = f"{type(error).__name__}: {error} {scope}"
                 logger.warning(
                     "request failed attempt=%d/%d %s error=%s",
-                    attempt,
+                    failures,
                     attempts,
                     scope,
                     failure,
                 )
+                if failures < attempts:
+                    self._sleep(TRANSPORT_BACKOFF_SECONDS * 2 ** (failures - 1))
                 continue
             url = str(response.request.url)
             logger.info(
-                "request %s attempt=%d status=%d", path, attempt, response.status_code
+                "request %s status=%d rate_limit_hits=%d",
+                path,
+                response.status_code,
+                rate_limit_hits,
             )
             if 200 <= response.status_code < 300:
                 return response
             message = _provider_message(response)
+            if response.status_code == 429:
+                rate_limit_hits += 1
+                failure = f"HTTP 429 {scope} url={url} message={message}"
+                if rate_limit_hits >= RATE_LIMIT_MAX_ATTEMPTS:
+                    with job._lock:
+                        job.failed_requests += 1
+                    raise _StopRun(failure)
+                delay = _retry_after_seconds(response) or (
+                    RATE_LIMIT_BACKOFF_SECONDS * 2 ** (rate_limit_hits - 1)
+                )
+                logger.warning(
+                    "rate limited; waiting %.1fs before retry %s",
+                    delay,
+                    scope,
+                )
+                self._sleep(delay)
+                client.slow_down(RATE_LIMITED_REQUEST_INTERVAL_SECONDS)
+                continue
             if response.status_code in LISTED_STATUS_CODES:
                 with job._lock:
                     job.failed_requests += 1
                 raise _StopRun(
                     f"HTTP {response.status_code} {scope} url={url} message={message}"
                 )
+            failures += 1
             failure = f"HTTP {response.status_code} {scope} url={url} message={message}"
         with job._lock:
             job.failed_requests += 1
@@ -573,6 +668,16 @@ class DownloadService:
             attempts,
             failure,
         )
+        return None
+
+
+def _retry_after_seconds(response: httpx.Response) -> float | None:
+    raw = response.headers.get("Retry-After")
+    if raw is None:
+        return None
+    try:
+        return float(raw)
+    except ValueError:
         return None
 
 
@@ -625,10 +730,14 @@ def _require(
 
 
 def _validate_team_object(
-    team_obj: dict[str, Any], team: str | None, rules: _SportRules
+    team_obj: dict[str, Any],
+    team: str | None,
+    rules: _SportRules,
+    *,
+    nullable_abbreviation: bool = False,
 ) -> None:
     _require(team_obj, "id", int, team=team)
-    _require(team_obj, "abbreviation", str, team=team)
+    _require(team_obj, "abbreviation", str, team=team, nullable=nullable_abbreviation)
     for name in rules.team_string_fields:
         _require(team_obj, name, str, team=team)
 
@@ -658,6 +767,35 @@ def _validate_teams(body: dict[str, Any], rules: _SportRules) -> list[tuple[int,
         seen_ids.add(team_id)
         teams.append((team_id, abbreviation))
     return teams
+
+
+def _apply_team_filter(
+    body: dict[str, Any], content: bytes, rules: _SportRules
+) -> tuple[dict[str, Any], bytes]:
+    """Drop teams the sport's rules exclude; return the body and bytes to store."""
+    data = body.get("data")
+    if rules.team_filter is None or not isinstance(data, list):
+        return body, content
+    kept = [
+        item for item in data if not isinstance(item, dict) or rules.team_filter(item)
+    ]
+    filtered = {"data": kept}
+    return filtered, json.dumps(filtered).encode()
+
+
+def _limit_games_to_teams(
+    payload: dict[str, Any], team_ids: set[int]
+) -> tuple[dict[str, Any], bytes | None]:
+    """Drop games with a team outside team_ids, re-encoding stored bytes if any drop."""
+    kept = [
+        game
+        for game in payload["data"]
+        if game["home_team"]["id"] in team_ids
+        and game["visitor_team"]["id"] in team_ids
+    ]
+    if len(kept) == len(payload["data"]):
+        return payload, None
+    return {**payload, "data": kept}, None
 
 
 def _check_games(
@@ -695,25 +833,40 @@ def _validate_games(
         _require(game, "status", str, team=team)
         for field_name, expected in rules.game_fields:
             _require(game, field_name, expected, team=team, nullable=True)
-        for score in ("home_team_score", "visitor_team_score"):
+        for score in rules.score_fields:
             _require(game, score, int, team=team, nullable=True)
-        for quarter in rules.period_names:
-            for side in rules.side_keys:
-                _require(game, f"{side}_{quarter}", int, team=team, nullable=True)
+        period_fields = rules.period_fields or tuple(
+            f"{side}_{quarter}"
+            for side in rules.side_keys
+            for quarter in rules.period_names
+        )
+        for field_name in period_fields:
+            _require(game, field_name, int, team=team, nullable=True)
         season_value = _require(game, "season", int, team=team)
         if season_value != season:
             raise _ValidationFailure(
                 team, "season", f"expected {season}, found {season_value}"
             )
-        _require(game, "postseason", bool, team=team)
+        if rules.requires_postseason:
+            _require(game, "postseason", bool, team=team)
         home_team = game.get("home_team")
         visitor_team = game.get("visitor_team")
         if not isinstance(home_team, dict):
             raise _ValidationFailure(team, "home_team", "must be an object")
         if not isinstance(visitor_team, dict):
             raise _ValidationFailure(team, "visitor_team", "must be an object")
-        _validate_team_object(home_team, team, rules)
-        _validate_team_object(visitor_team, team, rules)
+        _validate_team_object(
+            home_team,
+            team,
+            rules,
+            nullable_abbreviation=rules.nullable_opponent_abbreviation,
+        )
+        _validate_team_object(
+            visitor_team,
+            team,
+            rules,
+            nullable_abbreviation=rules.nullable_opponent_abbreviation,
+        )
         participants = {
             home_team["abbreviation"],
             visitor_team["abbreviation"],
