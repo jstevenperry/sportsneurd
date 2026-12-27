@@ -6,6 +6,7 @@ from collections.abc import Callable
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from sportsneurd.domain.errors import (
     ConflictError,
@@ -51,6 +52,54 @@ def unknown_query_parameters(allowed: set[str]) -> Callable[[Request], None]:
             )
 
     return validate
+
+
+class UnhandledErrorMiddleware:
+    """Turn unexpected exceptions into a JSON 500 inside the CORS layer.
+
+    Starlette's outermost error handler replies without CORS headers, so the browser
+    blocks the response and reports a network failure. Installed inside CORSMiddleware,
+    this response keeps its headers and carries the error message.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = False
+
+        async def tracking_send(message: Message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, tracking_send)
+        except Exception as error:
+            logger.exception("unhandled error path=%s", scope.get("path"))
+            if started:
+                raise
+            response = JSONResponse(
+                status_code=500,
+                content={
+                    "code": "internal_error",
+                    "message": f"{type(error).__name__}: {error}",
+                    "details": [],
+                    "correlationId": _correlation_id(scope),
+                },
+            )
+            await response(scope, receive, send)
+
+
+def _correlation_id(scope: Scope) -> str | None:
+    for key, value in scope.get("headers", []):
+        if key.lower() == b"x-correlation-id":
+            return value.decode("latin-1")
+    return None
 
 
 def install_error_handlers(app: FastAPI) -> None:

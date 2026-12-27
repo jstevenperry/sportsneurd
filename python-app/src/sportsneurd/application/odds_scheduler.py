@@ -1,7 +1,7 @@
 """The scheduled daily odds download, for each configured sport."""
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from datetime import datetime, time
 from typing import Protocol
 
@@ -10,36 +10,12 @@ from sportsneurd.status import Outcome
 
 logger = logging.getLogger(__name__)
 
-ODDS_FIRST_RUN = time(6, 0)
-ODDS_INTERVAL_ENV = "SPORTSNEURD_ODDS_INTERVAL_HOURS"
-DEFAULT_ODDS_INTERVAL_HOURS = 4
-MIN_ODDS_INTERVAL_HOURS = 1
-MAX_ODDS_INTERVAL_HOURS = 18
+ODDS_RUN_TIMES = (time(6, 0), time(14, 0))
 
 
-def odds_interval_hours_from_env(environ: Mapping[str, str]) -> int:
-    raw = environ.get(ODDS_INTERVAL_ENV)
-    if raw is None or raw.strip() == "":
-        return DEFAULT_ODDS_INTERVAL_HOURS
-    try:
-        hours = int(raw)
-    except ValueError as error:
-        raise ValueError(
-            f"{ODDS_INTERVAL_ENV} must be an integer hour count"
-        ) from error
-    if not MIN_ODDS_INTERVAL_HOURS <= hours <= MAX_ODDS_INTERVAL_HOURS:
-        raise ValueError(
-            f"{ODDS_INTERVAL_ENV} must be between {MIN_ODDS_INTERVAL_HOURS} and "
-            f"{MAX_ODDS_INTERVAL_HOURS}, got {hours}"
-        )
-    return hours
-
-
-def odds_run_times(interval_hours: int) -> tuple[time, ...]:
-    """The daily odds run times: 06:00, then every interval, before midnight."""
-    return tuple(
-        time(hour, 0) for hour in range(ODDS_FIRST_RUN.hour, 24, interval_hours)
-    )
+def odds_run_times() -> tuple[time, ...]:
+    """The daily odds run times in America/Chicago."""
+    return ODDS_RUN_TIMES
 
 
 class OddsDownloader(Protocol):

@@ -342,7 +342,7 @@ Managed-process polling and idle behavior:
 - A worker may stop itself only when it is not already stopping, handling a
   request, or performing status-reported or extra activity.
 - A worker that is not draining must also be unleased and remain idle for the
-  configured `SPORTSNEURD_WORKER_IDLE_HOURS` period (default `24` hours).
+  configured `SPORTSNEURD_WORKER_IDLE_MINUTES` period (default `5` minutes).
   A draining worker stops when its active work and requests finish, even if a
   lease remains.
 - Lease deadlines are separate from idle shutdown: an existing startup or

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import logging
 from pathlib import Path
 
@@ -43,6 +44,58 @@ def _ncaabb_headers(filename: str, width: int) -> list[list[str]]:
     return [[f"{filename} group"] * width, ["arbitrary name"] * width]
 
 
+_NCAABB_FILES = (
+    ("BasicSeasonData.csv", 38),
+    ("OpponentSeasonData.csv", 38),
+    ("AdvancedSeasonData.csv", 34),
+    ("AdvancedOpponentSeasonData.csv", 34),
+)
+
+
+def _write_team_rows(directory: Path, team: str) -> None:
+    for filename, width in _NCAABB_FILES:
+        _write(
+            directory / filename,
+            _ncaabb_headers(filename, width) + [_ncaa_row(width, team)],
+        )
+
+
+def _final_game(
+    home: tuple[str, str],
+    away: tuple[str, str],
+    scores: tuple[int, int],
+    state: str = "final",
+) -> dict[str, object]:
+    def side(abbreviation: str, college: str) -> dict[str, str]:
+        return {"abbreviation": abbreviation, "college": college, "full_name": college}
+
+    return {
+        "status_state": state,
+        "home_team": side(*home),
+        "visitor_team": side(*away),
+        "home_score": scores[0],
+        "away_score": scores[1],
+    }
+
+
+def _write_games(
+    directory: Path, abbreviation: str, games: list[dict[str, object]]
+) -> None:
+    (directory / f"games_{abbreviation}.json").write_text(
+        json.dumps({"data": games}), encoding="utf-8"
+    )
+
+
+def _write_win_games(directory: Path, colleges: list[str]) -> None:
+    for index, college in enumerate(colleges):
+        abbreviation = f"T{index}"
+        _write_games(
+            directory,
+            abbreviation,
+            [_final_game((abbreviation, college), ("OPP", "Opponent College"), (80, 70))],
+        )
+
+
 _MLB_HEADERS = tuple(["arbitrary name"] * width for width in (29, 36, 19))
 
 
@@ -75,14 +128,86 @@ def test_ncaabb_joins_four_inputs_and_keeps_legacy_duplicate_feature(
         _ncaabb_headers("AdvancedOpponentSeasonData.csv", 34) + [advanced_opponent],
     )
 
+    _write_games(
+        tmp_path,
+        "SYN",
+        [
+            _final_game(("SYN", "Synthetic State"), ("OPP", "Opponent College"), (80, 70)),
+            _final_game(("SYN", "Synthetic State"), ("OPP", "Opponent College"), (90, 60)),
+            _final_game(("SYN", "Synthetic State"), ("OPP", "Opponent College"), (60, 70)),
+            _final_game(("SYN", "Synthetic State"), ("OPP", "Opponent College"), (70, 70)),
+            _final_game(
+                ("SYN", "Synthetic State"),
+                ("OPP", "Opponent College"),
+                (90, 10),
+                state="in progress",
+            ),
+            _final_game(("OPP", "Opponent College"), ("SYN", "Synthetic State"), (60, 70)),
+            _final_game(("OPP", "Opponent College"), ("SYN", "Synthetic State"), (80, 70)),
+        ],
+    )
+
     records = load_ncaabb_season(tmp_path, 2024)
     record = records["Synthetic State"]
-    assert len(record.features) == 64
+    assert len(record.features) == 66
     assert record.features[0:5] == (0.75, 10.5, 2.5, 0.0, 71.0)
     assert record.features[21] == record.features[4]
     assert record.features[22:38] == tuple(float(value) for value in range(1, 17))
     assert record.features[38:51] == tuple(float(value) for value in range(21, 34))
     assert record.features[51:64] == tuple(float(value) for value in range(31, 44))
+    assert record.features[64] == pytest.approx(2 / 3)
+    assert record.features[65] == pytest.approx(1 / 2)
+
+
+def test_ncaabb_training_drops_participant_without_games_file_with_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _write_team_rows(tmp_path, "Synthetic State")
+
+    with caplog.at_level(logging.WARNING):
+        records = load_ncaabb_season(
+            tmp_path, 2023, participant_names={"Synthetic State"}
+        )
+
+    assert records == {}
+    assert "Synthetic State" in caplog.text
+    assert "no games file" in caplog.text
+
+
+def test_ncaabb_prediction_zeroes_ratios_for_team_without_games_file(
+    tmp_path: Path,
+) -> None:
+    for filename, width in _NCAABB_FILES:
+        _write(
+            tmp_path / filename,
+            _ncaabb_headers(filename, width)
+            + [_ncaa_row(width, "Synthetic State"), _ncaa_row(width, "Other State")],
+        )
+    _write_games(
+        tmp_path,
+        "SYN",
+        [_final_game(("SYN", "Synthetic State"), ("OTH", "Other State"), (80, 70))],
+    )
+
+    records = load_ncaabb_season(tmp_path, 2023)
+
+    assert set(records) == {"Synthetic State", "Other State"}
+    assert records["Other State"].features[64:] == (0.0, 0.0)
+    assert records["Synthetic State"].features[64:] == (1.0, 0.0)
+
+
+def test_ncaabb_matches_games_college_names_through_aliases(tmp_path: Path) -> None:
+    _write_team_rows(tmp_path, "Synthetic State")
+    _write_games(
+        tmp_path,
+        "ALI",
+        [_final_game(("ALI", "Alias College"), ("OPP", "Opponent College"), (80, 70))],
+    )
+
+    record = load_ncaabb_season(
+        tmp_path, 2023, {"Alias College": "Synthetic State"}
+    )["Synthetic State"]
+    assert record.features[64:] == (1.0, 0.0)
 
 
 def test_ncaabb_blank_statistics_become_zero_in_every_input_file(
@@ -97,9 +222,10 @@ def test_ncaabb_blank_statistics_become_zero_in_every_input_file(
         row = [" "] * width
         row[1] = "Synthetic State"
         _write(tmp_path / filename, _ncaabb_headers(filename, width) + [row])
+    _write_win_games(tmp_path, ["Synthetic State"])
 
     record = load_ncaabb_season(tmp_path, 2023)["Synthetic State"]
-    assert record.features == (0.0,) * 64
+    assert record.features == (0.0,) * 64 + (1.0, 0.0)
 
 
 def test_ncaabb_blank_opponent_fg_in_row_34_is_zero(tmp_path: Path) -> None:
@@ -113,6 +239,7 @@ def test_ncaabb_blank_opponent_fg_in_row_34_is_zero(tmp_path: Path) -> None:
         if filename == "OpponentSeasonData.csv":
             rows[31][22] = ""
         _write(tmp_path / filename, _ncaabb_headers(filename, width) + rows)
+    _write_win_games(tmp_path, [f"Team {index}" for index in range(32)])
     record = load_ncaabb_season(tmp_path, 2023)["Team 31"]
     assert record.features[22] == 0.0
 
@@ -196,6 +323,7 @@ def test_training_excludes_unmatched_names_only_for_affected_year(
                 *([["Unknown", "2"]] if year == 2022 else []),
             ],
         )
+        _write_win_games(directory, ["Alpha", "Beta"])
     provider = FilesystemDatasetProvider(tmp_path, SportRegistry((NCAABB,)))
     with caplog.at_level(logging.WARNING):
         dataset = provider.build("NCAABB", (2022, 2023))
@@ -257,6 +385,7 @@ def test_training_ignores_nonparticipant_rows_before_parsing_statistics(
     directory = root / "2022"
     directory.mkdir(parents=True)
     _write(root / "SeasonData-Alias.csv", [["source", "alias"], ["Alpha", "A"]])
+    _write_win_games(directory, ["Alpha"])
     for filename, width in (
         ("BasicSeasonData.csv", 38),
         ("OpponentSeasonData.csv", 38),
@@ -315,6 +444,7 @@ def test_ncaabb_aliases_join_season_files_and_participants(tmp_path: Path) -> No
     _write(
         participants_path, [["team_name", "number_of_victories"], ["Synthetic St", "2"]]
     )
+    _write_win_games(tmp_path, ["Synthetic State"])
     season = load_ncaabb_season(tmp_path, 2023, aliases)
     participants = load_ncaabb_participants(participants_path, 2023, aliases)
     dataset = assemble_dataset(NCAABB, {2023: season}, participants, (2023,))
@@ -440,6 +570,7 @@ def test_ncaabb_accepts_changed_header_names_before_parsing_rows(
         tmp_path / "AdvancedOpponentSeasonData.csv",
         opponent_headers + [_ncaa_row(34, "Alpha")],
     )
+    _write_win_games(tmp_path, ["Alpha"])
     assert "Alpha" in load_ncaabb_season(tmp_path, 2024)
 
 

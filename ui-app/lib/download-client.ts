@@ -2,12 +2,23 @@ import type { FetchLike } from "@/lib/types";
 
 export const ALL_SEASONS = "ALL";
 export const FIRST_DOWNLOAD_YEAR = 2000;
-// Must match the default in python-app/src/sportsneurd/adapters/balldontlie.py.
+// Must match the defaults in python-app/src/sportsneurd/adapters/balldontlie.py.
 export const DOWNLOAD_REQUEST_INTERVAL_SECONDS = 15;
+export const NCAABB_REQUEST_INTERVAL_SECONDS = 1;
 
-export function downloadEtaSeconds(current: number, total: number): number {
+export function downloadIntervalSeconds(sport?: string | null): number {
+  return sport?.toUpperCase() === "NCAABB"
+    ? NCAABB_REQUEST_INTERVAL_SECONDS
+    : DOWNLOAD_REQUEST_INTERVAL_SECONDS;
+}
+
+export function downloadEtaSeconds(
+  current: number,
+  total: number,
+  sport?: string | null,
+): number {
   // The in-flight request counts as one interval, so the counter does not reach 0 before the last request ends.
-  return (Math.max(0, total - current) + 1) * DOWNLOAD_REQUEST_INTERVAL_SECONDS;
+  return (Math.max(0, total - current) + 1) * downloadIntervalSeconds(sport);
 }
 
 export interface DownloadFailedTeam {

@@ -56,15 +56,15 @@ Runtime paths and limits are set with `SPORTSNEURD_` environment variables (or a
 | `SPORTSNEURD_TOURNAMENT_DISTANCE_FACTOR` | Tournament scoring factor (default `0`). |
 | `BALLDONTLIE_API_TOKEN` | API token for the balldontlie season-download endpoint. Required only to start a download job; never logged. |
 | `BALLDONTLIE_REQUEST_INTERVAL_SECONDS` | Optional. Seconds between balldontlie requests (default `15`). Raise the value only if your data tier allows fewer requests per minute; lower the value only if your tier allows more. Must be greater than 0. |
-| `SPORTSNEURD_THEODDSAPI_KEY` | API key for The Odds API. Required only for `POST /admin/odds/downloads`; never logged. When set, scheduled odds downloads run for `SPORTSNEURD_ODDS_SCHEDULE_SPORTS` (default `["NBA","NFL"]`) at 06:00 and then every `SPORTSNEURD_ODDS_INTERVAL_HOURS` (default `4`, integer 1–18) hours in America/Chicago. |
+| `SPORTSNEURD_THEODDSAPI_KEY` | API key for The Odds API. Required only for `POST /admin/odds/downloads`; never logged. When set, scheduled odds downloads run for `SPORTSNEURD_ODDS_SCHEDULE_SPORTS` (default `["NBA","NFL","NCAABB"]`) at 06:00 and 14:00 in America/Chicago. |
 | `BALLDONTLIE_API_TOKEN` (scheduled run) | When set, the backend re-downloads the latest season folder (highest year under `<SPORT>/data`) for the sports in `SPORTSNEURD_DOWNLOAD_SCHEDULE_SPORTS` (default `["NBA","NFL"]`) daily at 06:30 America/Chicago, one sport at a time. A sport with no season folder is skipped. A job that ends in any state is not repeated that day. A job waits and retries every 15 minutes while another download job is active. |
-| `SPORTSNEURD_ODDS_SCHEDULE_SPORTS`, `SPORTSNEURD_DOWNLOAD_SCHEDULE_SPORTS` | Sports for the scheduled runs (JSON lists, each default `["NBA","NFL"]`). Schedules run only while a non-worker backend process is running; missed schedule slots are skipped on startup. Only one process holds `resources/.daily_scheduler.lock` (`fcntl`, so macOS and Linux only). |
+| `SPORTSNEURD_ODDS_SCHEDULE_SPORTS`, `SPORTSNEURD_DOWNLOAD_SCHEDULE_SPORTS` | Sports for the scheduled runs (JSON lists). Odds default is `["NBA","NFL","NCAABB"]`; download default is `["NBA","NFL"]`. Schedules run only while a non-worker backend process is running; missed schedule slots are skipped on startup. Only one process holds `resources/.daily_scheduler.lock` (`fcntl`, so macOS and Linux only). |
 | `SPORTSNEURD_MAX_BATCH_ITERATIONS` | Maximum iterations per batch request (default 10,000). |
 | `SPORTSNEURD_SMOOTH_TRAINING_DATA`, `SPORTSNEURD_SMOOTH_EVALUATION_DATA` | Enable smoothing independently (defaults `false` and `true`, respectively); request fields `smoothTrainingData` and `smoothEvaluationData` override these defaults. Sports without configured smoothing multiplicities are unchanged. |
 | `SPORTSNEURD_TRAINING_LOG_LEVEL` | `INFO` (default) or `DEBUG`; single-network runs always log a detailed summary at `INFO` (including early-stopped runs), and `DEBUG` adds progress at the training reporting intervals. |
 | `SPORTSNEURD_ACCESS_LOG_LEVEL` | `INFO` (default) suppresses routine HTTP access logs; `DEBUG` shows them. Endpoint warnings and errors are always enabled. |
 | `SPORTSNEURD_PROCESS_MANAGER` | Enable the opt-in worker manager (`false` by default). |
-| `SPORTSNEURD_WORKER_IDLE_HOURS` | Hours before an idle managed worker exits (default `24`; positive finite number). |
+| `SPORTSNEURD_WORKER_IDLE_MINUTES` | Minutes before an idle managed worker exits (default `5`; positive finite number). |
 | `SPORTSNEURD_WORKER_LEASE_SECONDS` | Inactive reservation timeout in seconds (default `900`; positive finite number). |
 
 **Saved networks.** Each saved network is two files under
@@ -461,6 +461,12 @@ and its contents differ from the new teams response (or are not valid JSON), the
 `teams.json` is left unchanged. Games are saved to
 `<SPORTSNEURD_RESOURCE_ROOT>/<SPORT>/data/<season>/games_<abbreviation>.json`. An existing games file is moved to
 `<season>/archive/games_<abbreviation>.json.<YYYYMMDD>` after the new response validates.
+A season folder gets a `NO_DATA` file only when every team request succeeded and every response had an empty `data`
+array. When it does, the same folder also gets `NO_DATA.log`, which holds the message
+`All responses were empty, applying NO_DATA tag` followed by the last 100 log lines of that download job. A season with
+any failed team request gets no `NO_DATA` file. Later runs skip a season that has `NO_DATA`, so
+delete that file to retry the season. Empty responses are not an error; a season can have `NO_DATA` while the log
+shows successful requests.
 The sport folder is the uppercase sport name (for example `NFL`). The API path
 uses the lowercase name (for example `/nfl/v1/teams`).
 HTTP 400, 401, 404, 406, 429, 500, and 503 stop the job. Connection errors,

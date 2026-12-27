@@ -608,3 +608,107 @@ def test_odds_more_than_one_day_from_the_game_do_not_match(data_root: Path) -> N
     )
 
     assert schedule["upcoming"][0]["h2h"] is None
+
+
+def test_final_ncaabb_game_with_home_score_keys_reports_scores():
+    from sportsneurd.application.predictions import _row
+
+    game = {
+        "id": 1,
+        "date": "2026-03-20T00:00:00.000Z",
+        "status_state": "final",
+        "home_team": {"full_name": "Duke Blue Devils"},
+        "visitor_team": {"full_name": "Jacksonville Dolphins"},
+        "home_score": 80,
+        "away_score": 72,
+    }
+
+    row = _row(game, lambda name: name, {}, {})
+
+    assert row["homeScore"] == 80
+    assert row["awayScore"] == 72
+
+
+def test_ncaabb_odds_and_bdl_names_match_after_normalizing_st():
+    from sportsneurd.sports.ncaabb.team_names import normalize_team_name
+
+    assert normalize_team_name("Florida St Seminoles") == normalize_team_name(
+        "Florida State Seminoles"
+    )
+    assert normalize_team_name("San Diego St. Aztecs") == normalize_team_name(
+        "San Diego State Aztecs"
+    )
+    assert normalize_team_name("Stetson Hatters") == "Stetson Hatters"
+
+
+def test_ncaabb_schedule_names_come_from_college_through_aliases(tmp_path: Path):
+    from sportsneurd.sports.ncaabb.team_names import ncaabb_team_key
+
+    (tmp_path / "teams.json").write_text(
+        json.dumps(
+            {
+                "data": [
+                    {"full_name": "Pacific Tigers", "college": "Pacific"},
+                    {"full_name": "UNLV Rebels", "college": "UNLV"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "SeasonData-Alias.csv").write_text(
+        "name,alias\nNevada-Las Vegas\nNevada-Las Vegas,UNLV\n", encoding="utf-8"
+    )
+    _write_season(
+        tmp_path,
+        2026,
+        {
+            "PAC": [
+                _game(
+                    1,
+                    "2026-11-20",
+                    "Pacific Tigers",
+                    "UNLV Rebels",
+                    status="scheduled",
+                )
+            ]
+        },
+    )
+
+    schedule = predictions_source(
+        lambda sport: str(tmp_path),
+        {},
+        lambda: date(2026, 11, 25),
+        team_keys={"NCAABB": ncaabb_team_key},
+    )("NCAABB", 0)
+
+    row = schedule["upcoming"][0]
+    assert (row["homeTeam"], row["awayTeam"]) == ("Pacific", "Nevada-Las Vegas")
+
+
+def test_ncaabb_odds_abbreviation_not_in_teams_json_matches_bdl_college(tmp_path: Path):
+    from sportsneurd.sports.ncaabb.team_names import ncaabb_team_key
+
+    (tmp_path / "teams.json").write_text(
+        json.dumps(
+            {
+                "data": [
+                    {
+                        "full_name": "Florida State Seminoles",
+                        "college": "Florida State",
+                    },
+                    {
+                        "full_name": "San Diego State Aztecs",
+                        "college": "San Diego State",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "SeasonData-Alias.csv").write_text("name,alias\n", encoding="utf-8")
+    key = ncaabb_team_key(tmp_path)
+
+    assert key("Florida St Seminoles") == "Florida State"
+    assert key("Florida State Seminoles") == "Florida State"
+    assert key("San Diego St. Aztecs") == "San Diego State"
+    assert key("San Diego State Aztecs") == "San Diego State"

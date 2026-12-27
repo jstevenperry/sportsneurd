@@ -4,6 +4,9 @@ import { describe, expect, it } from "vitest";
 import { PredictionTables } from "@/components/PredictionTables";
 import type { PredictionSchedule } from "@/lib/predictions";
 
+const teamScores = (games: { homeTeam: string; awayTeam: string }[]) =>
+  new Map(games.flatMap((game) => [[game.homeTeam, "100"], [game.awayTeam, "90"]] as [string, string][]));
+
 const schedule: PredictionSchedule = {
   tournamentYear: 2026,
   today: "2026-10-28",
@@ -64,7 +67,7 @@ describe("PredictionTables", () => {
 
     const details = container.querySelectorAll("details")[1];
     expect(details?.open).toBe(true);
-    expect(details?.querySelector("summary")?.textContent).toBe("Upcoming games");
+    expect(details?.querySelector("summary strong")?.textContent).toBe("Upcoming games");
     fireEvent.click(screen.getByText("Upcoming games"));
     expect(details?.open).toBe(false);
   });
@@ -76,6 +79,52 @@ describe("PredictionTables", () => {
     expect(screen.queryByText("NEURD ALERT")).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
   });
+  it("never shows upcoming games that have no prediction and has no NO PREDICTION switch", () => {
+    const upcoming = [
+      { id: 1, date: "2026-10-30", homeTeam: "Alpha", awayTeam: "Beta", homeScore: null, awayScore: null },
+      { id: 2, date: "2026-10-31", homeTeam: "Gamma", awayTeam: "Delta", homeScore: null, awayScore: null },
+    ];
+    const scores = new Map([
+      ["Alpha", "100"],
+      ["Beta", "90"],
+    ]);
+    const { container } = render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={scores} />);
+
+    const upcomingTable = container.querySelector(".upcoming-table") as HTMLElement;
+    expect(within(upcomingTable).queryAllByText("Alpha", { exact: false }).length).toBeGreaterThan(0);
+    expect(within(upcomingTable).queryAllByText("Gamma", { exact: false })).toHaveLength(0);
+    expect(screen.queryByRole("radio", { name: /NO PREDICTION/ })).toBeNull();
+  });
+
+  it("hides upcoming games without odds from a second switch in the Upcoming games header", () => {
+    const upcoming = [
+      { id: 1, date: "2026-10-30", homeTeam: "Alpha", awayTeam: "Beta", homeScore: null, awayScore: null, h2h: { home: -110, away: -110 } },
+      { id: 2, date: "2026-10-31", homeTeam: "Gamma", awayTeam: "Delta", homeScore: null, awayScore: null, h2h: null },
+      { id: 3, date: "2026-11-01", homeTeam: "Epsilon", awayTeam: "Zeta", homeScore: null, awayScore: null, h2h: null, spreads: { home: -3.5, away: 3.5 } },
+    ];
+    const { container } = render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={teamScores(upcoming)} />);
+
+    const upcomingTable = container.querySelector(".upcoming-table") as HTMLElement;
+    const radio = screen.getByRole("radio", { name: "Hide NO ODDS games" }) as HTMLInputElement;
+    expect(radio.checked).toBe(false);
+    expect(within(upcomingTable).queryAllByText("Gamma", { exact: false }).length).toBeGreaterThan(0);
+
+    fireEvent.click(radio);
+    expect(radio.checked).toBe(true);
+    expect(screen.getByRole("radio", { name: "Show NO ODDS games" })).not.toBeNull();
+    expect(within(upcomingTable).queryAllByText("Gamma", { exact: false })).toHaveLength(0);
+    expect(within(upcomingTable).queryAllByText("Alpha", { exact: false }).length).toBeGreaterThan(0);
+    expect(within(upcomingTable).queryAllByText("Epsilon", { exact: false }).length).toBeGreaterThan(0);
+  });
+
+  it("does not collapse Upcoming games when the radio button is clicked", () => {
+    const { container } = render(<PredictionTables schedule={schedule} scores={new Map()} />);
+
+    const details = container.querySelectorAll("details")[1];
+    fireEvent.click(screen.getByRole("radio", { name: "Hide NO ODDS games" }));
+    expect(details?.open).toBe(true);
+  });
+
   it("shows the AWAY AT HOME legend in the Matchup column header", () => {
     const upcoming = [
       { id: 1, date: "2026-10-30", homeTeam: "Alpha", awayTeam: "Beta", homeScore: null, awayScore: null },
@@ -188,7 +237,7 @@ describe("PredictionTables", () => {
         h2h: { home: -150, away: 130 },
       },
     ];
-    render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={new Map()} />);
+    render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={teamScores(upcoming)} />);
 
     expect(screen.getByText("AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)")).toBeTruthy();
     expect(screen.getByText(/Beta \(\+130,/)).toBeTruthy();
@@ -206,13 +255,13 @@ describe("PredictionTables", () => {
         spreads: { home: 0, away: 0 } },
       { id: 13, date: "2026-10-31", homeTeam: "Epsilon", awayTeam: "Zeta", homeScore: null, awayScore: null },
     ];
-    render(<PredictionTables schedule={{ ...schedule, recent, upcoming }} scores={new Map()} />);
+    render(<PredictionTables schedule={{ ...schedule, recent, upcoming }} scores={teamScores(upcoming)} />);
     fireEvent.click(screen.getByText(/Recent games/));
 
     expect(screen.getByRole("link", { name: "+5.5" }).getAttribute("href")).toBe("https://book/beta");
     expect(screen.getByRole("link", { name: "-5.5" }).getAttribute("href")).toBe("https://book/alpha");
-    expect(screen.getByText("2026-10-30").closest("tr")?.textContent).toContain("Delta (--,0,-) at Gamma (--,0,-)");
-    expect(screen.getByText("2026-10-31").closest("tr")?.textContent).toContain("Zeta (--,--,-) at Epsilon (--,--,-)");
+    expect(screen.getByText("2026-10-30").closest("tr")?.textContent).toContain("Delta (--,0,90) at Gamma (--,0,100)");
+    expect(screen.getByText("2026-10-31").closest("tr")?.textContent).toContain("Zeta (--,--,90) at Epsilon (--,--,100)");
   });
 
   it("shows -- next to each team in the recent matchup when no h2h prices exist", () => {
@@ -246,7 +295,7 @@ describe("PredictionTables", () => {
         },
       },
     ];
-    render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={new Map()} />);
+    render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={teamScores(upcoming)} />);
 
     expect(screen.getByRole("link", { name: "2026-10-30" }).getAttribute("href")).toBe("https://book.example/event");
     expect(screen.getByRole("link", { name: "+130" }).getAttribute("href")).toBe("https://book.example/beta");
@@ -327,16 +376,14 @@ describe("PredictionTables", () => {
     expect(within(roadFavorite).getByText("ROAD WIN").getAttribute("title"))
       .toBe("The Kappa should win this one on the road");
     expect(within(roadFavorite).queryByText("NEURD ALERT")).toBeNull();
-    const noPrediction = screen.getByText("2026-11-04").closest("tr") as HTMLElement;
-    expect(within(noPrediction).queryByText("ROAD WIN")).toBeNull();
-    expect(within(noPrediction).queryByText("NEURD ALERT")).toBeNull();
+    expect(screen.queryByText("2026-11-04")).toBeNull();
   });
 
   it("uses a smaller font class for the upcoming games table", () => {
     const upcoming = [
       { id: 1, date: "2026-10-30", homeTeam: "Alpha", awayTeam: "Beta", homeScore: null, awayScore: null, h2h: null },
     ];
-    render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={new Map()} />);
+    render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={teamScores(upcoming)} />);
 
     const table = screen.getByText("2026-10-30").closest("table");
     expect(table?.classList.contains("upcoming-table")).toBe(true);

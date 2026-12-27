@@ -10,6 +10,7 @@ from pathlib import Path
 from sportsneurd.domain.errors import ValidationError
 from sportsneurd.domain.models import SeasonData, TournamentParticipant
 from sportsneurd.sports.csv_values import parse_statistic
+from sportsneurd.sports.games import NCAABB_GAME_FIELDS, read_team_games_ratios
 from sportsneurd.sports.ncaabb.module import NCAABB
 
 logger = logging.getLogger(__name__)
@@ -151,6 +152,25 @@ def load_ncaabb_season(
             message,
         )
         names.difference_update(incomplete)
+    ratios = read_team_games_ratios(
+        directory,
+        lambda name: canonicalize_team(name, aliases),
+        exclude_equal_scores=True,
+        fields=NCAABB_GAME_FIELDS,
+    )
+    missing_games = sorted(names - set(ratios))
+    if participant_names is None:
+        for team in missing_games:
+            ratios[team] = (0.0, 0.0)
+    elif missing_games:
+        logger.warning(
+            "%s for year %s: no games file for tournament participants %s; "
+            "dropping them from training for this year.",
+            directory,
+            year,
+            missing_games,
+        )
+        names.difference_update(missing_games)
     result: dict[str, SeasonData] = {}
     for team in sorted(names):
         basic_features = maps[0][team]
@@ -160,6 +180,7 @@ def load_ncaabb_season(
             + maps[1][team]
             + maps[2][team]
             + maps[3][team]
+            + ratios[team]
         )
         if len(features) != NCAABB.input_width or not all(
             math.isfinite(value) for value in features

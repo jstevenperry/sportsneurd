@@ -31,12 +31,21 @@ def predictions_source(
     data_root: Callable[[str], str],
     canonical_team: Mapping[str, Callable[[str], str]],
     today: Callable[[], date] = date.today,
+    team_keys: Mapping[str, Callable[[Path], Callable[[str], str]]] | None = None,
 ) -> Callable[[str, int], dict[str, object]]:
-    """Return the per-sport schedule function used by the predictions route."""
+    """Return the per-sport schedule function used by the predictions route.
+
+    ``team_keys`` builds a name mapper from the sport's data folder; it takes
+    precedence over ``canonical_team`` for the same sport.
+    """
 
     def schedule(sport: str, lookback_days: int) -> dict[str, object]:
-        normalize = canonical_team.get(sport.upper(), _identity)
         sport_data = Path(data_root(sport))
+        make_key = (team_keys or {}).get(sport.upper())
+        if make_key is not None:
+            normalize = make_key(sport_data)
+        else:
+            normalize = canonical_team.get(sport.upper(), _identity)
         current = today()
         # A game's latest available odds may have been saved before the lookback.
         h2h, spreads = _load_odds(sport_data / "odds", normalize, None)
@@ -248,6 +257,13 @@ def _day(game: Mapping[str, object]) -> date:
     return datetime.fromisoformat(value).astimezone(GAME_TIME_ZONE).date()
 
 
+def _score(game: Mapping[str, object], side: str) -> object:
+    """Read a final score; NCAABB games use ``home_score``/``away_score`` keys."""
+    if side == "home":
+        return game.get("home_team_score", game.get("home_score"))
+    return game.get("visitor_team_score", game.get("away_score"))
+
+
 def _row(
     game: Mapping[str, object],
     canonical_team: Callable[[str], str],
@@ -263,8 +279,8 @@ def _row(
         "date": day.isoformat(),
         "homeTeam": home,
         "awayTeam": away,
-        "homeScore": game["home_team_score"] if final else None,
-        "awayScore": game["visitor_team_score"] if final else None,
+        "homeScore": _score(game, "home") if final else None,
+        "awayScore": _score(game, "visitor") if final else None,
         "h2h": _match_market(h2h, day, home, away),
         "spreads": _match_market(spreads, day, home, away),
     }

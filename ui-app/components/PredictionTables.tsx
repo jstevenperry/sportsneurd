@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { formatDuration } from "@/lib/format-duration";
 import {
   bookmakerPickedWrong,
@@ -52,7 +53,26 @@ function DateCell({ game }: { game: ScheduleGame }) {
   );
 }
 
+function NoDataSwitch({ hidden, onToggle, subject }: { hidden: boolean; onToggle: () => void; subject: string }) {
+  return (
+    <label className="nd-switch-label">
+      <input
+        type="radio"
+        className="nd-switch"
+        checked={hidden}
+        onChange={() => undefined}
+        onClick={onToggle}
+      />
+      {hidden ? `Show NO ${subject} games` : `Hide NO ${subject} games`}
+    </label>
+  );
+}
+
 export function PredictionTables({ schedule, scores, networksUsed = null, elapsedMillis = null }: PredictionTablesProps) {
+  const [hideNoOdds, setHideNoOdds] = useState(false);
+  const upcomingRows = schedule.upcoming
+    .map((game) => ({ game, prediction: predict(game, scores) }))
+    .filter(({ game, prediction }) => prediction.winner !== null && (!hideNoOdds || game.h2h != null || game.spreads != null));
   return (
     <>
       <p className="predictions-meta">
@@ -135,6 +155,7 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
       <details open>
         <summary>
           <strong>Upcoming games</strong>
+          <NoDataSwitch hidden={hideNoOdds} onToggle={() => setHideNoOdds((hidden) => !hidden)} subject="ODDS" />
         </summary>
         <table className="prediction-table upcoming-table">
           <thead>
@@ -147,13 +168,12 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
             </tr>
           </thead>
           <tbody>
-            {schedule.upcoming.length === 0 ? (
+            {upcomingRows.length === 0 ? (
               <tr>
                 <td colSpan={3}>No upcoming games.</td>
               </tr>
             ) : (
-              schedule.upcoming.map((game) => {
-                const prediction = predict(game, scores);
+              upcomingRows.map(({ game, prediction }) => {
                 return (
                   <tr key={game.id}>
                     <DateCell game={game} />
