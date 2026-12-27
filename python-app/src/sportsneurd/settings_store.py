@@ -1,0 +1,278 @@
+"""SQLite-backed settings with environment-variable precedence."""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from collections.abc import Callable, Mapping, MutableMapping
+from contextlib import AbstractContextManager, closing
+from datetime import UTC, datetime
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from sportsneurd.config import AppSettings
+
+SETTINGS_DB_ENV = "SPORTSNEURD_SETTINGS_DB"
+
+
+class SettingMissingError(RuntimeError):
+    pass
+
+
+class SettingInvalidError(RuntimeError):
+    pass
+
+
+ENV_PREFIX = "SPORTSNEURD_"
+REQUIRED_SECRET_KEYS = ("SPORTSNEURD_THEODDSAPI_KEY", "BALLDONTLIE_API_TOKEN")
+COMMA_SEPARATED_FIELDS = frozenset(
+    {"cors_allowed_origins", "odds_schedule_sports", "download_schedule_sports"}
+)
+
+
+def _app_setting_keys() -> dict[str, str]:
+    return {ENV_PREFIX + name.upper(): name for name in AppSettings.model_fields}
+
+
+def _parse_field(name: str, raw: str) -> object:
+    if name in COMMA_SEPARATED_FIELDS:
+        if raw.lstrip().startswith("["):
+            return json.loads(raw)
+        return [item.strip() for item in raw.split(",") if item.strip()]
+    return raw
+
+
+def load_app_settings(
+    store: SettingsStore,
+    environ: Mapping[str, str] = os.environ,
+    overrides: Mapping[str, str] | None = None,
+    check_secrets: bool = True,
+) -> AppSettings:
+    values: dict[str, object] = {}
+    for key, name in _app_setting_keys().items():
+        raw = _resolve_optional(key, store, environ, overrides)
+        if raw is not None:
+            values[name] = _parse_field(name, raw)
+
+    missing = [
+        key
+        for key in REQUIRED_SECRET_KEYS
+        if check_secrets and _resolve_optional(key, store, environ, overrides) is None
+    ]
+    if missing:
+        raise SettingMissingError(
+            "required settings are not set: "
+            + ", ".join(missing)
+            + f" (define the environment variables or set them on the ADMIN screen; "
+            f"database: {store.path})"
+        )
+
+    try:
+        return AppSettings(_env_file=None, **values)
+    except ValidationError as error:
+        bad = sorted(
+            {
+                ENV_PREFIX + str(item["loc"][0]).upper()
+                for item in error.errors()
+                if item["loc"]
+            }
+        )
+        raise SettingInvalidError(
+            "invalid settings: " + ", ".join(bad) + f" ({error})"
+        ) from error
+
+
+def _resolve_optional(
+    key: str,
+    store: SettingsStore,
+    environ: Mapping[str, str],
+    overrides: Mapping[str, str] | None = None,
+) -> str | None:
+    if overrides and key in overrides:
+        return overrides[key]
+    from_environment = environ.get(key)
+    if from_environment:
+        return from_environment
+    return store.get(key)
+
+
+def default_settings_db_path() -> Path:
+    override = os.environ.get(SETTINGS_DB_ENV)
+    if override:
+        return Path(override)
+    return (
+        Path.home() / "Library" / "Application Support" / "SportsNeurd" / "settings.db"
+    )
+
+
+class SettingsStore:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as connection, connection:
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS settings ("
+                "key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)"
+            )
+
+    def _connect(self) -> AbstractContextManager[sqlite3.Connection]:
+        return closing(sqlite3.connect(self.path))
+
+    def get(self, key: str) -> str | None:
+        with self._connect() as connection, connection:
+            row = connection.execute(
+                "SELECT value FROM settings WHERE key = ?", (key,)
+            ).fetchone()
+        return None if row is None else row[0]
+
+    def put(self, key: str, value: str) -> None:
+        with self._connect() as connection, connection:
+            connection.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value, "
+                "updated_at = excluded.updated_at",
+                (key, value, datetime.now(UTC).isoformat()),
+            )
+
+
+def resolve_setting(
+    key: str,
+    store: SettingsStore,
+    environ: Mapping[str, str] = os.environ,
+    default: str | None = None,
+) -> str:
+    from_environment = environ.get(key)
+    if from_environment:
+        return from_environment
+    from_database = store.get(key)
+    if from_database is not None:
+        return from_database
+    if default is not None:
+        return default
+    raise SettingMissingError(
+        f"required setting {key} is not set: define the environment variable {key} "
+        f"or set {key} on the ADMIN screen (database: {store.path})"
+    )
+
+
+def set_admin_setting(
+    key: str,
+    value: str,
+    store: SettingsStore,
+    environ: MutableMapping[str, str] = os.environ,
+) -> None:
+    store.put(key, value)
+    environ[key] = value
+
+
+RESTART_REQUIRED_FIELDS = frozenset(
+    {
+        "bind_host",
+        "port_start",
+        "port_end",
+        "cors_allowed_origins",
+        "resource_root",
+        "max_request_body_bytes",
+        "training_log_level",
+        "access_log_level",
+        "batch_workers",
+        "batch_queue_capacity",
+        "max_batch_iterations",
+        "tournament_distance_factor",
+        "process_manager",
+    }
+)
+
+
+class LiveSettings:
+    """Reads every attribute from the current settings resolution."""
+
+    def __init__(
+        self, store: SettingsStore, environ: Mapping[str, str] = os.environ
+    ) -> None:
+        self._store = store
+        self._environ = environ
+
+    def __getattr__(self, name: str) -> object:
+        if name.startswith("_") or name not in AppSettings.model_fields:
+            raise AttributeError(name)
+        return getattr(load_app_settings(self._store, self._environ), name)
+
+
+def secret_source(
+    key: str, store: SettingsStore, environ: Mapping[str, str] = os.environ
+) -> Callable[[], str | None]:
+    return lambda: _resolve_optional(key, store, environ)
+
+
+def _display(value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, list):
+        return ", ".join(str(item) for item in value)
+    return str(value)
+
+
+def _source_of(key: str, store: SettingsStore, environ: Mapping[str, str]) -> str:
+    if environ.get(key) and environ.get(key) != store.get(key):
+        return "environment"
+    return "database" if store.get(key) is not None else "environment"
+
+
+def admin_setting_rows(
+    store: SettingsStore, environ: Mapping[str, str] = os.environ
+) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for key, name in _app_setting_keys().items():
+        raw = _resolve_optional(key, store, environ)
+        if raw is not None:
+            source, value = _source_of(key, store, environ), raw
+        else:
+            field = AppSettings.model_fields[name]
+            source = "default"
+            value = _display(field.get_default(call_default_factory=True))
+        rows.append(
+            {
+                "key": key,
+                "value": value,
+                "source": source,
+                "secret": False,
+                "restartRequired": name in RESTART_REQUIRED_FIELDS,
+            }
+        )
+    for key in REQUIRED_SECRET_KEYS:
+        raw = _resolve_optional(key, store, environ)
+        if raw is None:
+            source, value = None, ""
+        else:
+            source, value = _source_of(key, store, environ), raw
+        rows.append(
+            {
+                "key": key,
+                "value": value,
+                "source": source,
+                "secret": True,
+                "restartRequired": False,
+            }
+        )
+    return rows
+
+
+def update_admin_setting(
+    key: str,
+    value: str,
+    store: SettingsStore,
+    environ: MutableMapping[str, str] = os.environ,
+) -> None:
+    if key in REQUIRED_SECRET_KEYS:
+        if not value.strip():
+            raise SettingInvalidError(f"{key} must not be empty")
+    elif key not in _app_setting_keys():
+        raise SettingInvalidError(f"unknown setting {key}")
+    try:
+        load_app_settings(store, environ, overrides={key: value}, check_secrets=False)
+    except ValidationError as error:
+        raise SettingInvalidError(f"invalid value for {key}: {error}") from error
+    set_admin_setting(key, value, store, environ)

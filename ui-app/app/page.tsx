@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
+import { AdminView } from "@/components/AdminView";
 import { AnalyticsView, type AnalyticsCache } from "@/components/AnalyticsView";
 import { PredictionsView } from "@/components/PredictionsView";
 import { ProcessDashboard } from "@/components/ProcessDashboard";
@@ -27,6 +28,7 @@ export default function Home() {
   const [selectedAnalyticsSport, setSelectedAnalyticsSport] = useState<string | null>(null);
   const [analyticsCache] = useState<AnalyticsCache>(() => new Map());
   const [selectedStartRun, setSelectedStartRun] = useState(false);
+  const [selectedAdmin, setSelectedAdmin] = useState(false);
 
   useEffect(
     () =>
@@ -75,6 +77,25 @@ export default function Home() {
       </div>
       <div className="panels">
         <aside>
+          <ul>
+            <li>
+              <button
+                type="button"
+                aria-pressed={selectedAdmin}
+                onClick={() => {
+                  setSelectedAdmin(true);
+                  setSelectedSport(null);
+                  setSelectedAnalyticsSport(null);
+                  setSelectedPort(null);
+                  setSelectedStartRun(false);
+                  setShutdownMessage(null);
+                }}
+              >
+                ADMIN
+              </button>
+            </li>
+          </ul>
+
           <h2>Predictions</h2>
           <ul>
             {config.sports.map((sport) => (
@@ -84,6 +105,7 @@ export default function Home() {
                   aria-pressed={selectedSport === sport}
                   onClick={() => {
                     setSelectedSport(sport);
+                    setSelectedAdmin(false);
                     setSelectedAnalyticsSport(null);
                     setSelectedPort(null);
                     setSelectedStartRun(false);
@@ -105,6 +127,7 @@ export default function Home() {
                   aria-pressed={selectedAnalyticsSport === sport}
                   onClick={() => {
                     setSelectedAnalyticsSport(sport);
+                    setSelectedAdmin(false);
                     setSelectedSport(null);
                     setSelectedPort(null);
                     setSelectedStartRun(false);
@@ -123,6 +146,7 @@ export default function Home() {
             selectedPort={selectedPort}
             onSelect={(port) => {
               setSelectedPort(port);
+              setSelectedAdmin(false);
               setSelectedSport(null);
               setSelectedAnalyticsSport(null);
               setSelectedStartRun(false);
@@ -142,6 +166,10 @@ export default function Home() {
             />
           )}
 
+          {selectedAdmin && (
+            <AdminView baseUrl={config.baseUrl} port={pickSportsneurdPort(responders)} />
+          )}
+
           {selectedSport && (
             <PredictionsView key={selectedSport} sport={selectedSport} />
           )}
@@ -157,7 +185,7 @@ export default function Home() {
             />
           )}
 
-          {!selectedStartRun && !selectedSport && !selectedAnalyticsSport && !selected && (
+          {!selectedStartRun && !selectedAdmin && !selectedSport && !selectedAnalyticsSport && !selected && (
             <p>Select a process to see its status.</p>
           )}
 
@@ -193,6 +221,7 @@ export default function Home() {
                     className="lcars-button"
                     onClick={() => {
                       setSelectedStartRun(true);
+                      setSelectedAdmin(false);
                       setSelectedPort(null);
                       setSelectedSport(null);
                       setSelectedAnalyticsSport(null);

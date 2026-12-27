@@ -47,12 +47,12 @@ class SeasonDownloadRun:
         self,
         *,
         service: DownloadStarter,
-        sports: Sequence[str],
+        sports: Sequence[str] | Callable[[], Sequence[str]],
         latest_season: Callable[[str], int | None],
         poll_seconds: float = POLL_SECONDS,
     ) -> None:
         self._service = service
-        self._sports = tuple(sports)
+        self._sports = sports if callable(sports) else (lambda: tuple(sports))
         self._latest_season = latest_season
         self._poll_seconds = poll_seconds
         self._day: date | None = None
@@ -61,7 +61,7 @@ class SeasonDownloadRun:
     def __call__(self, now: datetime) -> bool:
         if self._day != now.date():
             self._day = now.date()
-            self._pending = list(self._sports)
+            self._pending = list(self._sports())
         while self._pending:
             sport = self._pending[0]
             season = self._latest_season(sport)

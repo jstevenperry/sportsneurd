@@ -1,7 +1,7 @@
 """The scheduled daily odds download, for each configured sport."""
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime, time
 from typing import Protocol
 
@@ -26,13 +26,17 @@ class OddsDownloadRun:
     """Downloads odds for every sport. Returns False if any sport failed, so the job
     retries."""
 
-    def __init__(self, downloader: OddsDownloader, sports: Sequence[str]) -> None:
+    def __init__(
+        self,
+        downloader: OddsDownloader,
+        sports: Sequence[str] | Callable[[], Sequence[str]],
+    ) -> None:
         self._downloader = downloader
-        self._sports = tuple(sports)
+        self._sports = sports if callable(sports) else (lambda: tuple(sports))
 
     def __call__(self, now: datetime) -> bool:
         all_completed = True
-        for sport in self._sports:
+        for sport in self._sports():
             try:
                 result = self._downloader.download(sport)
             except Exception as error:

@@ -52,6 +52,10 @@ NetworkResult = tuple[tuple[float, ...] | None, str | None]
 
 
 class TournamentService:
+    @property
+    def max_workers(self) -> int:
+        return self._max_workers_source()
+
     def __init__(
         self,
         *,
@@ -65,16 +69,21 @@ class TournamentService:
         nfl_playoff_results: Callable[[int], tuple[PlayoffGame, ...] | None]
         | None = None,
         status: StatusService | None = None,
-        max_workers: int = 1,
+        max_workers: int | Callable[[], int] = 1,
         worker_factory: WorkerDependencies | None = None,
     ) -> None:
         if not np.isfinite(distance_factor):
             raise ValidationError("tournament distance factor must be finite")
-        if max_workers < 1:
-            raise ValidationError("simulation max_workers must be at least 1")
-        if max_workers > 1 and worker_factory is None:
-            raise ValidationError("process pool simulations require a worker factory")
-        self.max_workers = max_workers
+        if callable(max_workers):
+            self._max_workers_source = max_workers
+        else:
+            if max_workers < 1:
+                raise ValidationError("simulation max_workers must be at least 1")
+            if max_workers > 1 and worker_factory is None:
+                raise ValidationError(
+                    "process pool simulations require a worker factory"
+                )
+            self._max_workers_source = lambda: max_workers
         self.worker_factory = worker_factory
         self.registry = registry
         self.status = status or StatusService()
@@ -315,6 +324,7 @@ class TournamentService:
         total = len(eligible_ids)
         loop_started = time.monotonic()
         if self.max_workers == 1:
+
             for position, model_id in enumerate(eligible_ids, start=1):
                 _raise_if_cancelled(cancellation)
                 self._report_scoring(correlation_id, position, total, loop_started)

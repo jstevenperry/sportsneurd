@@ -42,6 +42,8 @@ SPORTSNEURD_PORT_START=9000 SPORTSNEURD_PORT_END=9010 uv run sportsneurd
 Runtime paths and limits are set with `SPORTSNEURD_` environment variables (or a
 `.env` file).
 
+Settings precedence (applies to every value, including both API keys): an environment variable, when set and non-empty, wins. Otherwise the value saved in the settings database is used. Otherwise the built-in default is used. The ADMIN screen in the UI reads and saves these values through `GET /admin/settings` and `PUT /admin/settings/{key}`. Startup fails with a message naming any required key that has no value.
+
 | Variable | Purpose |
 | --- | --- |
 | `SPORTSNEURD_BIND_HOST` | Bind address (default `127.0.0.1`). Managed workers require POSIX socket inheritance. |
@@ -54,6 +56,7 @@ Runtime paths and limits are set with `SPORTSNEURD_` environment variables (or a
 | `SPORTSNEURD_BATCH_WORKERS`, `SPORTSNEURD_BATCH_QUEUE_CAPACITY` | Concurrent batch workers (default `1`) and waiting queue capacity (default `10`). |
 | `SPORTSNEURD_SIMULATION_WORKERS` | Concurrent simulation workers (default `4`). |
 | `SPORTSNEURD_TOURNAMENT_DISTANCE_FACTOR` | Tournament scoring factor (default `0`). |
+| `SPORTSNEURD_SETTINGS_DB` | Optional path to the settings SQLite file. Default `~/Library/Application Support/SportsNeurd/settings.db`. |
 | `BALLDONTLIE_API_TOKEN` | API token for the balldontlie season-download endpoint. Required only to start a download job; never logged. |
 | `BALLDONTLIE_REQUEST_INTERVAL_SECONDS` | Optional. Seconds between balldontlie requests (default `15`). Raise the value only if your data tier allows fewer requests per minute; lower the value only if your tier allows more. Must be greater than 0. |
 | `SPORTSNEURD_THEODDSAPI_KEY` | API key for The Odds API. Required only for `POST /admin/odds/downloads`; never logged. When set, scheduled odds downloads run for `SPORTSNEURD_ODDS_SCHEDULE_SPORTS` (default `["NBA","NFL","NCAABB"]`) at 06:00 and 14:00 in America/Chicago. |

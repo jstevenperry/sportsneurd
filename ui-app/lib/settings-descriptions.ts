@@ -1,0 +1,28 @@
+export const SETTING_DESCRIPTIONS: Record<string, string> = {
+  SPORTSNEURD_BIND_HOST: "Network address the manager listens on. 127.0.0.1 allows this computer only.",
+  SPORTSNEURD_PORT_START: "First port the manager tries when it starts.",
+  SPORTSNEURD_PORT_END: "Last port the manager tries when it starts. Must not be less than the first port.",
+  SPORTSNEURD_CORS_ALLOWED_ORIGINS:
+    "Web addresses allowed to call the manager, such as the UI. Separate entries with commas.",
+  SPORTSNEURD_RESOURCE_ROOT: "Folder that holds sport data, networks, and results.",
+  SPORTSNEURD_ODDS_SCHEDULE_SPORTS: "Sports whose betting odds are downloaded on a schedule. Separate entries with commas.",
+  SPORTSNEURD_DOWNLOAD_SCHEDULE_SPORTS: "Sports whose game data is downloaded on a schedule. Separate entries with commas.",
+  SPORTSNEURD_PERFORMANCE_THRESHOLD:
+    "Minimum network performance, from 0 to 100, for a network to be used for predictions.",
+  SPORTSNEURD_MAX_REQUEST_BODY_BYTES: "Largest request the manager accepts, in bytes.",
+  SPORTSNEURD_SHUTDOWN_DEADLINE_SECONDS: "Seconds the manager waits for work to finish when it stops.",
+  SPORTSNEURD_BATCH_WORKERS: "Number of batch jobs that run at the same time.",
+  SPORTSNEURD_SIMULATION_WORKERS: "Number of simulation processes that run at the same time.",
+  SPORTSNEURD_BATCH_QUEUE_CAPACITY: "Number of batch jobs that may wait in line. 0 means no waiting line.",
+  SPORTSNEURD_MAX_BATCH_ITERATIONS: "Largest number of iterations one batch job may run.",
+  SPORTSNEURD_TRAINING_LOG_LEVEL: "How much detail training writes to the log: DEBUG or INFO.",
+  SPORTSNEURD_ACCESS_LOG_LEVEL: "How much detail web requests write to the log: DEBUG or INFO.",
+  SPORTSNEURD_TOURNAMENT_DISTANCE_FACTOR: "Adjustment for distance travelled in tournament predictions. 0 turns it off.",
+  SPORTSNEURD_SMOOTH_TRAINING_DATA: "Smooth the training data before networks are trained.",
+  SPORTSNEURD_SMOOTH_EVALUATION_DATA: "Smooth the evaluation data before networks are scored.",
+  SPORTSNEURD_PROCESS_MANAGER: "Run work in separate worker processes managed by the manager.",
+  SPORTSNEURD_WORKER_IDLE_MINUTES: "Minutes a worker process may sit idle before it is shut down.",
+  SPORTSNEURD_WORKER_LEASE_SECONDS: "Seconds a worker keeps a job before the job can be given to another worker.",
+  SPORTSNEURD_THEODDSAPI_KEY: "Access key for the-odds-api betting odds service.",
+  BALLDONTLIE_API_TOKEN: "Access token for the BallDontLie game data service.",
+};

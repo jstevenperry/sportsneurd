@@ -78,13 +78,13 @@ class OddsDownloadService:
         self,
         *,
         resource_root: Path,
-        api_key: str | None,
+        api_key: str | None | Callable[[], str | None],
         transport: httpx.BaseTransport | None = None,
         today: Callable[[], date] = _local_today,
         status: StatusService | None = None,
     ) -> None:
         self._resource_root = resource_root
-        self._api_key = api_key
+        self._api_key_source = api_key if callable(api_key) else (lambda: api_key)
         self._transport = transport
         self._today = today
         self._status = status if status is not None else StatusService()
@@ -92,7 +92,8 @@ class OddsDownloadService:
     def download(self, sport: str) -> OddsDownloadResult:
         if not _SPORT_PATTERN.fullmatch(sport):
             raise ValidationError(f"invalid sport: {sport!r}")
-        if not self._api_key:
+        api_key = self._api_key_source()
+        if not api_key:
             raise MissingOddsApiKeyError("SPORTSNEURD_THEODDSAPI_KEY is not set")
         code = sport.upper()
         job_id = str(uuid.uuid4())
@@ -167,7 +168,7 @@ class OddsDownloadService:
         return {str(entry.get("key")) for entry in sports if isinstance(entry, dict)}
 
     def _get(self, path: str, params: dict[str, str]) -> tuple[bytes, list[Any]]:
-        request_params = {**params, "apiKey": self._api_key or ""}
+        request_params = {**params, "apiKey": self._api_key_source() or ""}
         try:
             with httpx.Client(
                 base_url=ODDS_API_BASE_URL,
