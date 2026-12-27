@@ -17,6 +17,7 @@ from sportsneurd.adapters.balldontlie import RequestThrottle
 from sportsneurd.application.data_download import (
     _NBA_RULES,
     RATE_LIMIT_MAX_ATTEMPTS,
+    _is_ncaabb_download_team,
     TRANSPORT_BACKOFF_SECONDS,
     ActiveDownloadJobError,
     DownloadService,
@@ -1310,6 +1311,18 @@ def ncaabb_games_body(season: int, team_abbr: str, team_id: int) -> dict[str, An
     }
 
 
+@pytest.mark.parametrize("abbreviation", ["TA&M", "W&M", "M-OH", "L-MD", "DUKE"])
+def test_ncaabb_team_filter_keeps_conference_teams_with_ampersand_or_hyphen(
+    abbreviation: str,
+) -> None:
+    assert _is_ncaabb_download_team(ncaabb_team(1, abbreviation))
+
+
+@pytest.mark.parametrize("abbreviation", ["M OH", "", None])
+def test_ncaabb_team_filter_drops_unusable_abbreviations(abbreviation: str | None) -> None:
+    assert not _is_ncaabb_download_team(ncaabb_team(1, abbreviation))
+
+
 def test_ncaabb_download_keeps_only_conference_teams_with_clean_abbreviations(
     tmp_path: Path,
 ) -> None:
@@ -1320,8 +1333,7 @@ def test_ncaabb_download_keeps_only_conference_teams_with_clean_abbreviations(
         ncaabb_team(2, "UNC"),
         ncaabb_team(3, "NOCONF", conference_id=None),
         ncaabb_team(4, None),
-        ncaabb_team(5, "W&M"),
-        ncaabb_team(6, "M OH"),
+        ncaabb_team(5, "M OH"),
     ]
     abbreviations = {1: "DUKE", 2: "UNC"}
 

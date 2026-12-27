@@ -53,6 +53,30 @@ def _create_ncaabb_data(root: Path) -> None:
                     row[22] = ""
                 rows.append(row)
             _write_csv(directory / filename, [groups, fields, *rows])
+        _write_csv_games(directory, [f"Team {label}" for label in range(7)])
+
+
+def _write_csv_games(directory: Path, colleges: list[str]) -> None:
+    for index, college in enumerate(colleges):
+        abbreviation = f"T{index}"
+        game = {
+            "status_state": "final",
+            "home_team": {
+                "abbreviation": abbreviation,
+                "college": college,
+                "full_name": college,
+            },
+            "visitor_team": {
+                "abbreviation": "OPP",
+                "college": "Opponent",
+                "full_name": "Opponent",
+            },
+            "home_score": 80,
+            "away_score": 70,
+        }
+        (directory / f"games_{abbreviation}.json").write_text(
+            json.dumps({"data": [game]}), encoding="utf-8"
+        )
 
 
 @pytest.fixture
@@ -63,7 +87,7 @@ def sample_request() -> dict:
         yearsToEvaluateNetwork=[2022],
         numberOfBatchIterations=2,
         networkStructureAlgorithm="USER_DEFINED",
-        networkLayout="64x8x7",
+        networkLayout="66x8x7",
         maxNumberOfTrainingEpochs=1,
         maxNetworkError=1.0,
         networkPerformanceThreshold=0,
@@ -132,7 +156,7 @@ def test_batch_trains_and_persists_each_ncaabb_network(
     assert len(results) == 2
     assert all(
         "status=persisted" in line
-        and "layout=64x8x7" in line
+        and "layout=66x8x7" in line
         and "iteration_elapsed_ms=" in line
         and "total_training_elapsed_ms=" in line
         and "it was saved" in line
@@ -202,7 +226,7 @@ def test_batch_records_unsaved_networks_below_threshold(
     assert len(results) == 2
     assert all(
         "status=completed_below_threshold" in line
-        and "layout=64x8x7" in line
+        and "layout=66x8x7" in line
         and "iteration_elapsed_ms=" in line
         and "total_training_elapsed_ms=" in line
         and "did not reach its training error target" in line

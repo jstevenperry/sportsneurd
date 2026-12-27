@@ -15,7 +15,7 @@ from sportsneurd.sports import MLB, NCAABB
 
 
 def test_production_sport_schemas_and_explicit_year_manifests() -> None:
-    assert len(NCAABB.feature_names) == 64
+    assert len(NCAABB.feature_names) == 66
     assert NCAABB.feature_names[21] == "opponent_points_per_game_legacy_duplicate"
     assert NCAABB.feature_names[21] != NCAABB.feature_names[4]
     assert NCAABB.output_classes == tuple(range(7))

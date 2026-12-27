@@ -2,7 +2,7 @@
 
 from sportsneurd.domain.schemas import SportSchema
 
-FEATURE_NAMES = (
+STATISTIC_FEATURE_NAMES = (
     "team_win_percentage",
     "simple_rating_system",
     "strength_of_schedule",
@@ -69,10 +69,17 @@ FEATURE_NAMES = (
     "opponent_free_throws_per_field_goal_attempt",
 )
 
+GAME_RATIO_FEATURE_NAMES = (
+    "team_home_win_loss_ratio",
+    "team_away_win_loss_ratio",
+)
+
+FEATURE_NAMES = STATISTIC_FEATURE_NAMES + GAME_RATIO_FEATURE_NAMES
+
 NCAABB = SportSchema(
     sport_id="NCAABB",
     display_name="NCAA Men's Basketball",
-    feature_schema_version="ncaabb-season-v1",
+    feature_schema_version="ncaabb-season-v2",
     feature_names=FEATURE_NAMES,
     output_classes=tuple(range(7)),
     season_years=tuple(range(2009, 2019)) + tuple(range(2020, 2026)),

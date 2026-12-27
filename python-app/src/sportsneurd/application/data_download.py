@@ -48,6 +48,7 @@ MIN_SEASON_YEAR = 1900
 MAX_SEASON_YEAR = 2100
 _SPORT_PATTERN = re.compile(r"^[A-Za-z]+$")
 _ABBREVIATION_PATTERN = re.compile(r"^[A-Za-z0-9]+$")
+_NCAABB_ABBREVIATION_PATTERN = re.compile(r"^[A-Za-z0-9&-]+$")
 
 
 @dataclass(frozen=True)
@@ -63,15 +64,16 @@ class _SportRules:
     team_filter: Callable[[dict[str, Any]], bool] | None = None
     # Opponent abbreviations may be null even when the sport requires one.
     nullable_opponent_abbreviation: bool = False
+    abbreviation_pattern: re.Pattern[str] = _ABBREVIATION_PATTERN
 
 
 def _is_ncaabb_download_team(item: dict[str, Any]) -> bool:
-    """Keep only teams with a conference and a letters-and-digits abbreviation."""
+    """Keep only teams with a conference and a usable abbreviation."""
     abbreviation = item.get("abbreviation")
     return (
         item.get("conference_id") is not None
         and isinstance(abbreviation, str)
-        and _ABBREVIATION_PATTERN.fullmatch(abbreviation) is not None
+        and _NCAABB_ABBREVIATION_PATTERN.fullmatch(abbreviation) is not None
     )
 
 
@@ -106,6 +108,7 @@ _NCAABB_RULES = _SportRules(
     ),
     requires_postseason=False,
     team_filter=_is_ncaabb_download_team,
+    abbreviation_pattern=_NCAABB_ABBREVIATION_PATTERN,
 )
 
 
@@ -773,7 +776,7 @@ def _validate_teams(body: dict[str, Any], rules: _SportRules) -> list[tuple[int,
         _validate_team_object(item, None, rules)
         team_id = int(item["id"])
         abbreviation = str(item["abbreviation"])
-        if not _ABBREVIATION_PATTERN.fullmatch(abbreviation):
+        if not rules.abbreviation_pattern.fullmatch(abbreviation):
             raise _ValidationFailure(
                 abbreviation, "abbreviation", "must contain only letters and digits"
             )
