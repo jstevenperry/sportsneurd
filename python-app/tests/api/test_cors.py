@@ -71,6 +71,21 @@ def test_preflight_from_allowed_origin_returns_cors_headers(tmp_path: Path) -> N
     assert "content-type" in allowed_headers
 
 
+def test_preflight_allows_put_for_admin_settings(tmp_path: Path) -> None:
+    response = _client(tmp_path).options(
+        "/admin/settings/SPORTSNEURD_PORT_START",
+        headers={
+            "Origin": ALLOWED,
+            "Access-Control-Request-Method": "PUT",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == ALLOWED
+    assert "PUT" in response.headers["access-control-allow-methods"]
+
+
 def test_actual_response_from_allowed_origin_exposes_networks_used_header(
     tmp_path: Path,
 ) -> None:

@@ -456,7 +456,25 @@ Existing zip archives with an embedded `network.parameters` descriptor and
 separate JSON indexes are not discoverable or loadable by the active
 application. They remain outside the active artifact contract.
 
-### 2.3 Event repository
+### 2.3 Settings store
+
+The active Python backend keeps application settings and the two API keys
+(`SPORTSNEURD_THEODDSAPI_KEY`, `BALLDONTLIE_API_TOKEN`) in a local SQLite
+database. The default path is `~/Library/Application Support/SportsNeurd/settings.db`;
+`SPORTSNEURD_SETTINGS_DB` overrides it.
+
+Each value resolves in this order:
+
+1. The environment variable, when set and non-empty.
+2. The settings database row, when present.
+3. The built-in `AppSettings` default.
+
+A required value with no source fails startup with a message that names the
+missing key. The admin routes `GET /admin/settings` and `PUT /admin/settings/{key}`
+read and write the database. A saved value is used by the running process from the next read. Settings that
+the code reads only at startup take effect after a manager restart.
+
+### 2.4 Event repository
 
 The active Python backend has no management-event repository or event SQLite
 database implementation. It does not expose event insertion, search, statistics,

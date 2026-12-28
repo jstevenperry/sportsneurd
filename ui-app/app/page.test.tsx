@@ -31,6 +31,10 @@ vi.mock("@/components/RunTable", () => ({
   RunTable: () => <div>Run table</div>,
 }));
 
+vi.mock("@/components/AdminView", () => ({
+  AdminView: () => <div>Admin view</div>,
+}));
+
 vi.mock("@/lib/scanner", () => ({
   scanPorts: vi.fn(),
   startPolling: vi.fn(() => () => {}),
@@ -150,5 +154,15 @@ describe("Home sidebar", () => {
 
     expect(screen.getByText("3", { selector: "strong" })).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Home ADMIN item", () => {
+  it("opens the ADMIN view from the sidebar", () => {
+    render(<Home />);
+
+    fireEvent.click(screen.getByRole("button", { name: "ADMIN" }));
+
+    expect(screen.getByText("Admin view")).toBeTruthy();
   });
 });

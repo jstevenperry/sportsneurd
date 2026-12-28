@@ -768,6 +768,16 @@ button:disabled {
   font-weight: 700;
 }
 
+.admin-view {
+  border-left: 8px solid #ff9c00;
+  border-right: 8px solid #9999ff;
+  border-radius: 28px 0 28px 0;
+}
+
+.admin-restart-pill {
+  background: #ff9c00;
+}
+
 .section-note {
   font-size: 0.65rem;
   text-align: center;

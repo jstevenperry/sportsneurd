@@ -267,7 +267,7 @@ class DownloadService:
         self,
         *,
         resource_root: Path,
-        api_token: str | None,
+        api_token: str | None | Callable[[], str | None],
         throttle: RequestThrottle,
         base_url: str = BALLDONTLIE_BASE_URL,
         transport: httpx.BaseTransport | None = None,
@@ -278,7 +278,7 @@ class DownloadService:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._resource_root = resource_root
-        self._api_token = api_token
+        self._api_token_source = api_token if callable(api_token) else (lambda: api_token)
         self._throttle = throttle
         self._sleep = sleep
         self._request_interval_for = request_interval_for or (
@@ -306,7 +306,7 @@ class DownloadService:
     ) -> DownloadJob:
         if not _SPORT_PATTERN.fullmatch(sport):
             raise SportsneurdError(f"invalid sport: {sport!r}")
-        if not self._api_token:
+        if not self._api_token_source():
             raise MissingApiTokenError("BALLDONTLIE_API_TOKEN is not set")
         with self._lock:
             if self._active_job_id is not None:
@@ -360,7 +360,7 @@ class DownloadService:
             ",".join(str(season) for season in job.seasons),
         )
         client = BalldontlieClient(
-            api_token=self._api_token or "",
+            api_token=self._api_token_source() or "",
             throttle=self._throttle,
             base_url=self._base_url,
             transport=self._transport,

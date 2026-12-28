@@ -15,6 +15,7 @@ from sportsneurd.application.training import (
 from sportsneurd.domain.models import ModelHandle
 from sportsneurd.domain.schemas import SportSchema
 from sportsneurd.sports.registry import SportRegistry
+from sportsneurd.settings_store import SettingsStore
 from sportsneurd.status import StatusService
 
 
@@ -74,3 +75,4 @@ class ApplicationDependencies:
     odds: OddsDownloadService | None = None
     daily_scheduler: DailyScheduler | None = None
     predictions: Callable[[str, int], Mapping[str, object]] | None = None
+    settings_store: SettingsStore | None = None

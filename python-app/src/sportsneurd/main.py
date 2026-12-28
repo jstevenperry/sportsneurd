@@ -27,6 +27,7 @@ from sportsneurd.adapters.filesystem_resources import FilesystemDatasetProvider
 from sportsneurd.adapters.keras_backend import KerasBackend
 from sportsneurd.adapters.model_repository import FilesystemModelRepository
 from sportsneurd.api.admin import create_admin_router, create_odds_router
+from sportsneurd.api.settings_admin import create_settings_router
 from sportsneurd.api.cfb import create_sport_router as create_cfb_router
 from sportsneurd.api.common import UnhandledErrorMiddleware, install_error_handlers
 from sportsneurd.api.mlb import create_sport_router as create_mlb_router
@@ -66,6 +67,15 @@ from sportsneurd.application.worker_lifecycle import (
     read_log,
 )
 from sportsneurd.config import AppSettings
+from sportsneurd.settings_store import (
+    LiveSettings,
+    SettingInvalidError,
+    SettingMissingError,
+    SettingsStore,
+    default_settings_db_path,
+    load_app_settings,
+    secret_source,
+)
 from sportsneurd.domain.errors import ConflictError
 from sportsneurd.ports import NoFreePortError, bind_first_free_port
 from sportsneurd.sports.cfb.module import CFB
@@ -287,7 +297,7 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_allowed_origins,
-        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "X-Worker-Lease"],
         expose_headers=["X-Networks-Used"],
     )
@@ -301,6 +311,8 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
         app.include_router(create_admin_router(dependencies.downloads))
     if dependencies.odds is not None:
         app.include_router(create_odds_router(dependencies.odds))
+    if dependencies.settings_store is not None:
+        app.include_router(create_settings_router(dependencies.settings_store))
 
     @app.get("/status")
     def status() -> dict[str, object]:
@@ -500,7 +512,9 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
 
 
 def create_application() -> FastAPI:
-    settings = AppSettings()
+    store = SettingsStore(default_settings_db_path())
+    settings = load_app_settings(store)
+    live = LiveSettings(store)
     registry = SportRegistry((NCAABB, MLB, NFL, CFB, NBA))
     backend = KerasBackend()
     status = process_status()
@@ -529,7 +543,7 @@ def create_application() -> FastAPI:
         available_tournament_years=provider.available_tournament_years,
         distance_factor=settings.tournament_distance_factor,
         nfl_playoff_results=provider.load_nfl_playoff_results,
-        max_workers=settings.simulation_workers,
+        max_workers=live.simulation_workers,
         worker_factory=functools.partial(
             build_simulation_dependencies, settings.model_root
         ),
@@ -542,46 +556,41 @@ def create_application() -> FastAPI:
     )
     odds = OddsDownloadService(
         resource_root=settings.resource_root,
-        api_key=os.environ.get("SPORTSNEURD_THEODDSAPI_KEY"),
+        api_key=secret_source("SPORTSNEURD_THEODDSAPI_KEY", store),
         status=status,
     )
     downloads = DownloadService(
         resource_root=settings.resource_root,
-        api_token=os.environ.get("BALLDONTLIE_API_TOKEN"),
+        api_token=secret_source("BALLDONTLIE_API_TOKEN", store),
         throttle=RequestThrottle(),
         status=status,
         request_interval_for=lambda sport: request_interval_for_sport(sport, os.environ),
     )
-    daily_jobs: list[DailyJob | SlotJob] = []
-    if os.environ.get("SPORTSNEURD_THEODDSAPI_KEY"):
-        daily_jobs.append(
-            SlotJob(
-                "odds",
-                odds_run_times(),
-                OddsDownloadRun(odds, settings.odds_schedule_sports),
-            )
-        )
-    if os.environ.get("BALLDONTLIE_API_TOKEN"):
-        daily_jobs.append(
-            DailyJob(
-                "season-downloads",
-                DOWNLOAD_RUN_TIME,
-                SeasonDownloadRun(
-                    service=downloads,
-                    sports=settings.download_schedule_sports,
-                    latest_season=lambda sport: latest_season_year(
-                        settings.resource_root, sport
-                    ),
+    daily_jobs: list[DailyJob | SlotJob] = [
+        SlotJob(
+            "odds",
+            odds_run_times(),
+            OddsDownloadRun(odds, lambda: live.odds_schedule_sports),
+        ),
+        DailyJob(
+            "season-downloads",
+            DOWNLOAD_RUN_TIME,
+            SeasonDownloadRun(
+                service=downloads,
+                sports=lambda: live.download_schedule_sports,
+                latest_season=lambda sport: latest_season_year(
+                    settings.resource_root, sport
                 ),
-            )
-        )
+            ),
+        ),
+    ]
     daily_scheduler = (
-        DailyScheduler(
+        None
+        if os.environ.get("SPORTSNEURD_WORKER_TOKEN")
+        else DailyScheduler(
             jobs=daily_jobs,
             lock=SchedulerLock(settings.resource_root / LOCK_FILE_NAME),
         )
-        if daily_jobs and not os.environ.get("SPORTSNEURD_WORKER_TOKEN")
-        else None
     )
     dependencies = ApplicationDependencies(
         registry=registry,
@@ -600,6 +609,7 @@ def create_application() -> FastAPI:
         ),
         odds=odds,
         daily_scheduler=daily_scheduler,
+        settings_store=store,
     )
     return create_app(settings, dependencies)
 
@@ -633,7 +643,15 @@ def _configure_access_logging(level: str) -> None:
 
 
 def run() -> None:
-    settings = AppSettings()
+    # basicConfig normally runs later, in create_application; configure it first
+    # so startup failures reach the log.
+    logging.basicConfig(level=logging.INFO)
+    store = SettingsStore(default_settings_db_path())
+    try:
+        settings = load_app_settings(store)
+    except (SettingMissingError, SettingInvalidError) as error:
+        logger.error("startup failed: %s", error)
+        raise SystemExit(1) from error
     inherited_socket = os.environ.get("SPORTSNEURD_WORKER_SOCKET_FD")
     if inherited_socket is not None:
         sock = socket.socket(fileno=int(inherited_socket))
@@ -643,11 +661,10 @@ def run() -> None:
                 settings.bind_host, settings.port_start, settings.port_end
             )
         except NoFreePortError as error:
-            raise SystemExit(f"startup failed: {error}") from error
+            logger.error("startup failed: %s", error)
+            raise SystemExit(1) from error
     bound_port = sock.getsockname()[1]
     process_status().bind_port(bound_port)
-    # basicConfig normally runs later, in create_application; configure it first.
-    logging.basicConfig(level=logging.INFO)
     logger.info("sportsneurd listening on %s:%d", settings.bind_host, bound_port)
     config = uvicorn.Config(
         "sportsneurd.main:create_application",
