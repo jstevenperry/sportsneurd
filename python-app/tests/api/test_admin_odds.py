@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from sportsneurd.application.dependencies import ApplicationDependencies
 from sportsneurd.application.odds_download import OddsDownloadResult
-from sportsneurd.config import AppSettings
+from settings_helpers import make_settings
 from sportsneurd.domain.errors import ValidationError
 from sportsneurd.main import create_app
 from sportsneurd.sports.registry import SportRegistry
@@ -40,7 +40,7 @@ def _client(tmp_path: Path, odds: StubOdds) -> TestClient:
         evaluation=SimpleNamespace(),
         odds=odds,
     )
-    settings = AppSettings(_env_file=None, resource_root=tmp_path)
+    settings = make_settings(resource_root=tmp_path)
     return TestClient(create_app(settings, dependencies))
 
 

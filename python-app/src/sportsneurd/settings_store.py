@@ -32,8 +32,50 @@ COMMA_SEPARATED_FIELDS = frozenset(
 )
 
 
+BALLDONTLIE_INTERVAL_KEY = "BALLDONTLIE_REQUEST_INTERVAL_SECONDS"
+
+DEFAULT_SETTINGS: dict[str, str] = {
+    "SPORTSNEURD_BIND_HOST": "127.0.0.1",
+    "SPORTSNEURD_PORT_START": "8287",
+    "SPORTSNEURD_PORT_END": "8400",
+    "SPORTSNEURD_CORS_ALLOWED_ORIGINS": "http://localhost:3000",
+    "SPORTSNEURD_RESOURCE_ROOT": "resources",
+    "SPORTSNEURD_ODDS_SCHEDULE_SPORTS": "NBA, NFL, NCAABB",
+    "SPORTSNEURD_DOWNLOAD_SCHEDULE_SPORTS": "NBA, NFL",
+    "SPORTSNEURD_PERFORMANCE_THRESHOLD": "70.0",
+    "SPORTSNEURD_MAX_REQUEST_BODY_BYTES": "1048576",
+    "SPORTSNEURD_SHUTDOWN_DEADLINE_SECONDS": "30.0",
+    "SPORTSNEURD_BATCH_WORKERS": "1",
+    "SPORTSNEURD_SIMULATION_WORKERS": "4",
+    "SPORTSNEURD_BATCH_QUEUE_CAPACITY": "10",
+    "SPORTSNEURD_MAX_BATCH_ITERATIONS": "10000",
+    "SPORTSNEURD_TRAINING_LOG_LEVEL": "INFO",
+    "SPORTSNEURD_ACCESS_LOG_LEVEL": "INFO",
+    "SPORTSNEURD_TOURNAMENT_DISTANCE_FACTOR": "0.0",
+    "SPORTSNEURD_SMOOTH_TRAINING_DATA": "false",
+    "SPORTSNEURD_SMOOTH_EVALUATION_DATA": "true",
+    "SPORTSNEURD_PROCESS_MANAGER": "false",
+    "SPORTSNEURD_WORKER_IDLE_MINUTES": "5",
+    "SPORTSNEURD_WORKER_LEASE_SECONDS": "900",
+    BALLDONTLIE_INTERVAL_KEY: "15.0",
+}
+
+
+def seed_default_settings(store: SettingsStore) -> None:
+    """Insert each default whose key is missing; existing values are kept."""
+    for key, value in DEFAULT_SETTINGS.items():
+        if store.get(key) is None:
+            store.put(key, value)
+
+
 def _app_setting_keys() -> dict[str, str]:
-    return {ENV_PREFIX + name.upper(): name for name in AppSettings.model_fields}
+    keys = {
+        ENV_PREFIX + name.upper(): name
+        for name in AppSettings.model_fields
+        if name != "balldontlie_request_interval_seconds"
+    }
+    keys[BALLDONTLIE_INTERVAL_KEY] = "balldontlie_request_interval_seconds"
+    return keys
 
 
 def _parse_field(name: str, raw: str) -> object:
@@ -48,12 +90,30 @@ def load_app_settings(
     store: SettingsStore,
     environ: Mapping[str, str] = os.environ,
     overrides: Mapping[str, str] | None = None,
+    *,
+    require_secrets: bool = False,
 ) -> AppSettings:
     values: dict[str, object] = {}
+    missing: list[str] = []
     for key, name in _app_setting_keys().items():
         raw = _resolve_optional(key, store, environ, overrides)
-        if raw is not None:
+        if raw is None:
+            missing.append(key)
+        else:
             values[name] = _parse_field(name, raw)
+    if require_secrets:
+        missing += [
+            key
+            for key in SECRET_KEYS
+            if _resolve_optional(key, store, environ, overrides) is None
+        ]
+    if missing:
+        raise SettingMissingError(
+            "required settings are not set: "
+            + ", ".join(missing)
+            + " (define the environment variables or set them on the ADMIN screen; "
+            + f"database: {store.path})"
+        )
 
     try:
         return AppSettings(_env_file=None, **values)
@@ -127,7 +187,6 @@ def resolve_setting(
     key: str,
     store: SettingsStore,
     environ: Mapping[str, str] = os.environ,
-    default: str | None = None,
 ) -> str:
     from_environment = environ.get(key)
     if from_environment:
@@ -135,8 +194,6 @@ def resolve_setting(
     from_database = store.get(key)
     if from_database is not None:
         return from_database
-    if default is not None:
-        return default
     raise SettingMissingError(
         f"required setting {key} is not set: define the environment variable {key} "
         f"or set {key} on the ADMIN screen (database: {store.path})"
@@ -166,6 +223,7 @@ RESTART_REQUIRED_FIELDS = frozenset(
         "batch_workers",
         "batch_queue_capacity",
         "max_batch_iterations",
+        "balldontlie_request_interval_seconds",
         "tournament_distance_factor",
         "process_manager",
     }
@@ -216,9 +274,7 @@ def admin_setting_rows(
         if raw is not None:
             source, value = _source_of(key, store, environ), raw
         else:
-            field = AppSettings.model_fields[name]
-            source = "default"
-            value = _display(field.get_default(call_default_factory=True))
+            source, value = None, ""
         rows.append(
             {
                 "key": key,

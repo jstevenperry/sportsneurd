@@ -10,7 +10,7 @@ from sportsneurd.api.sports import (
     TrainingRequestDto,
 )
 from sportsneurd.application.dependencies import ApplicationDependencies
-from sportsneurd.config import AppSettings
+from settings_helpers import make_settings
 from sportsneurd.main import create_app
 from sportsneurd.sports.mlb.module import MLB
 from sportsneurd.sports.registry import SportRegistry
@@ -53,8 +53,7 @@ def _client(tmp_path: Path) -> TestClient:
         training=SimpleNamespace(),
         models=SimpleNamespace(),
     )
-    settings = AppSettings(
-        _env_file=None,
+    settings = make_settings(
         resource_root=tmp_path,
         model_root=tmp_path / "models",
     )

@@ -91,6 +91,7 @@ def _make_service(
         resource_root=tmp_path,
         api_token=TOKEN,
         throttle=throttle,
+        request_interval_for=lambda sport: 15.0,
         transport=httpx.MockTransport(handler),
         today=lambda: TODAY,
         clock=clock.time,

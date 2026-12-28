@@ -5,7 +5,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from sportsneurd.application.dependencies import ApplicationDependencies
-from sportsneurd.config import AppSettings
+from settings_helpers import make_settings
 from sportsneurd.domain.errors import ValidationError
 from sportsneurd.main import create_app
 from sportsneurd.sports.mlb.module import MLB
@@ -22,8 +22,7 @@ def _client(tmp_path: Path, models: object | None = None) -> TestClient:
         batch=None,
         tournaments=None,
     )
-    settings = AppSettings(
-        _env_file=None,
+    settings = make_settings(
         resource_root=tmp_path,
         model_root=tmp_path / "models",
     )
