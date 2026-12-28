@@ -6,7 +6,6 @@ export const PREDICTION_TITLES = {
   incorrect: "SportsNeurd has spawned an agent to re-examine its purpose in life 😭",
   bookWrong: "Bookmaker was also wrong on this pick",
   upset: "SportsNeurd will try not to rub this in any bookmaker's face",
-  correct: "SportsNeurd got this one right",
 } as const;
 
 export interface ScheduleGame {
@@ -173,6 +172,98 @@ export function recentResult(game: ScheduleGame, scores: ReadonlyMap<string, str
   };
 }
 
+export const BET_STAKE = 100;
+// Spread bets are skipped when the predicted winner's line is wider than this many points.
+const MAX_SPREAD_LINE = 10;
+
+export const BET_RULES = {
+  spread: "No bet: the spread must be 10 points or less.",
+} as const;
+
+export type BetCell =
+  | { kind: "none" }
+  | { kind: "blocked"; reasons: string[] }
+  | { kind: "settled"; amount: number };
+
+function roundCents(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+// Profit on a $100 stake at an American price.
+function profitFor(price: number): number {
+  return price > 0 ? (BET_STAKE * price) / 100 : (BET_STAKE * 100) / -price;
+}
+
+// Hypothetical $100 bet on the SportsNeurd pick to win outright at the h2h price.
+export function h2hBet(game: ScheduleGame, scores: ReadonlyMap<string, string>): BetCell {
+  if (!game.h2h) return { kind: "none" };
+  const { winner } = predict(game, scores);
+  const actual = actualWinner(game);
+  if (winner === null || actual === null) return { kind: "none" };
+  const price = winner === game.homeTeam ? game.h2h.home : game.h2h.away;
+  return { kind: "settled", amount: winner === actual ? roundCents(profitFor(price)) : -BET_STAKE };
+}
+
+// Hypothetical $100 bet on the SportsNeurd pick's side of the spread. A push returns zero.
+export function spreadBet(game: ScheduleGame, scores: ReadonlyMap<string, string>): BetCell {
+  const spreads = game.spreads;
+  if (!spreads || game.homeScore === null || game.awayScore === null) return { kind: "none" };
+  const { winner } = predict(game, scores);
+  if (winner === null) return { kind: "none" };
+  const pickedHome = winner === game.homeTeam;
+  const price = pickedHome ? spreads.home_price : spreads.away_price;
+  if (price === undefined) return { kind: "none" };
+  const line = pickedHome ? spreads.home : spreads.away;
+  if (Math.abs(line) > MAX_SPREAD_LINE) return { kind: "blocked", reasons: [BET_RULES.spread] };
+  const margin = pickedHome
+    ? game.homeScore - game.awayScore + spreads.home
+    : game.awayScore - game.homeScore + spreads.away;
+  if (margin > 0) return { kind: "settled", amount: roundCents(profitFor(price)) };
+  if (margin < 0) return { kind: "settled", amount: -BET_STAKE };
+  return { kind: "settled", amount: 0 };
+}
+
+// Sums the settled bets in a lookback window; missing bets are not counted.
+export function betTotal(cells: BetCell[]): number {
+  return roundCents(
+    cells.reduce((sum, cell) => (cell.kind === "settled" ? sum + cell.amount : sum), 0),
+  );
+}
+
+// Dollars wagered: every settled bet risks the flat stake.
+export function betWagered(cells: BetCell[]): number {
+  return roundCents(cells.filter((cell) => cell.kind === "settled").length * BET_STAKE);
+}
+
+// Money in hand for one settled bet: stake plus profit on wins, stake back on pushes, negative stake on losses.
+export function betCellPayout(cell: Extract<BetCell, { kind: "settled" }>): number {
+  if (cell.amount > 0) return roundCents(BET_STAKE + cell.amount);
+  if (cell.amount === 0) return BET_STAKE;
+  return cell.amount;
+}
+
+// Gross payout: a win returns stake plus profit, a push returns the stake, a loss returns nothing.
+export function betPayout(cells: BetCell[]): number {
+  return roundCents(
+    cells.reduce((sum, cell) => {
+      if (cell.kind !== "settled") return sum;
+      if (cell.amount > 0) return sum + BET_STAKE + cell.amount;
+      return cell.amount === 0 ? sum + BET_STAKE : sum;
+    }, 0),
+  );
+}
+
+export function formatDollars(amount: number): string {
+  return `$${amount.toFixed(2)}`;
+}
+
+export function formatBetAmount(amount: number): string {
+  const magnitude = Math.abs(amount).toFixed(2);
+  if (amount > 0) return `+$${magnitude}`;
+  if (amount < 0) return `-$${magnitude}`;
+  return `$${magnitude}`;
+}
+
 export function winnerLabel(winner: string | null): string {
   if (winner === null) return "No prediction";
   return winner === TIE ? "Tie" : winner;
@@ -214,6 +305,8 @@ export function predictionsFileName(sport: string, tournamentYear: unknown, now:
 // Builds post content as WordPress block markup for the block editor.
 export function buildResultsHtml({ sport, schedule, scores, generatedAt = new Date() }: ResultsReport): string {
   const recent = schedule.recent.map((game) => ({ game, result: recentResult(game, scores) }));
+  const h2hBets = recent.map(({ game }) => h2hBet(game, scores));
+  const spreadBets = recent.map(({ game }) => spreadBet(game, scores));
   const valid = recent.filter(({ result }) => result.label === "Correct" || result.label === "Incorrect");
   const correct = valid.filter(({ result }) => result.label === "Correct").length;
   const generated = generatedAt.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
@@ -231,24 +324,29 @@ export function buildResultsHtml({ sport, schedule, scores, generatedAt = new Da
       "",
       `<p>Correct predictions: ${correct} of ${valid.length} valid games.</p>`,
     ),
+    block(
+      "paragraph",
+      "",
+      `<p>Total wagered: ${formatDollars(betWagered([...h2hBets, ...spreadBets]))}. Total payout: ${formatDollars(betPayout([...h2hBets, ...spreadBets]))}. H2H total: ${formatBetAmount(betTotal(h2hBets))}. Spread total: ${formatBetAmount(betTotal(spreadBets))}.</p>`,
+    ),
     table(
-      [[{ text: "Date" }, { text: "Matchup", html: matchupHeaderHtml }, { text: "Final Score" }]],
+      [[{ text: "Date" }, { text: "Matchup", html: matchupHeaderHtml }, { text: "Final Score" }, { text: "H2H ($100)" }, { text: "Spread ($100)" }]],
       recent.map(({ game }) => {
         const pickTone = recentPickTone(game, scores);
         const rowStyle = pickTone === "incorrect" ? TONE_STYLES.incorrect : "";
         const prediction = predict(game, scores);
         const bookWrong = bookmakerPickedWrong(game);
         const flags = [
-          pickTone === "incorrect" ? pill("INCORRECT", INCORRECT_PILL_STYLE, PREDICTION_TITLES.incorrect) : "",
           bookWrong && pickTone === "incorrect" ? pill("BOOK WRONG", INCORRECT_PILL_STYLE, PREDICTION_TITLES.bookWrong) : "",
           bookWrong && pickTone === "correct" ? pill("NEURD ALERT", TONE_STYLES.correct, PREDICTION_TITLES.upset) : "",
         ].join("");
         const finalScore = `${game.awayScore} - ${game.homeScore}`;
-        const check = pickTone === "correct" ? pill("", TONE_STYLES.correct, PREDICTION_TITLES.correct, CHECKMARK_SVG) : "";
         return [
           { text: game.date, style: rowStyle, html: linkHtml(game.date, game.h2h?.event_link) },
           { text: matchupWithH2h(game, prediction), style: rowStyle, html: matchupHtml(game, prediction) + flags },
-          { text: finalScore, style: TONE_STYLES[pickTone], html: escapeHtml(finalScore) + check },
+          { text: finalScore, style: TONE_STYLES[pickTone], html: escapeHtml(finalScore) },
+          betCellContent(h2hBet(game, scores), rowStyle),
+          betCellContent(spreadBet(game, scores), rowStyle),
         ];
       }),
     ),
@@ -285,8 +383,7 @@ const TONE_STYLES: Record<PickTone, string> = {
   none: "",
 };
 const INCORRECT_PILL_STYLE = "background-color:#b91c1c;color:#fff";
-const CHECKMARK_SVG = '<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Correct pick" width="12" height="12" viewBox="0 0 16 16" style="vertical-align:middle"><path d="M3 8l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-
+const NO_BET_PILL_STYLE = "background-color:#e5e7eb;color:#111827";
 const CELL_STYLE = "border-bottom:1px solid #d4d4d8;padding:0.25rem 0.75rem;text-align:left";
 
 const LINK_STYLE = "color:#1d4ed8;font-weight:bold;text-decoration:underline";
@@ -296,6 +393,15 @@ const HEADER_STYLE = "background-color:#6b7280;color:#fff";
 
 // Matches the view's section-note text next to the Matchup header.
 const matchupHeaderHtml = `Matchup <span style="font-size:0.65rem;font-weight:normal;text-transform:none;white-space:nowrap">AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)</span>`;
+
+// A "--" cell when no bet can be placed, a NO BET pill when a rule blocks it, otherwise the settled amount.
+function betCellContent(cell: BetCell, style: string): Cell {
+  if (cell.kind === "none") return { text: "--", style };
+  if (cell.kind === "blocked") {
+    return { text: "", style, html: pill("NO BET", NO_BET_PILL_STYLE, cell.reasons.join(" ")) };
+  }
+  return { text: formatBetAmount(betCellPayout(cell)), style };
+}
 
 function pill(label: string, tone: string, title?: string, contentHtml?: string): string {
   const titleAttribute = title ? ` title="${escapeHtml(title)}"` : "";
