@@ -326,8 +326,8 @@ def test_utc_game_timestamp_matches_odds_on_the_eastern_date(data_root: Path) ->
 
     schedule = load_schedule(
         data_root,
-        date(2026, 10, 26),
-        1,
+        date(2026, 10, 25),
+        0,
         lambda name: name,
         load_h2h(data_root / "odds", lambda name: name),
     )
@@ -403,7 +403,7 @@ def test_recent_final_games_and_upcoming_games_are_split(data_root: Path) -> Non
     assert [game["id"] for game in schedule["upcoming"]] == [3, 4]
 
 
-def test_unplayed_game_dated_before_today_is_upcoming(data_root: Path) -> None:
+def test_unplayed_games_before_today_are_not_upcoming(data_root: Path) -> None:
     _write_season(
         data_root,
         2026,
@@ -417,6 +417,20 @@ def test_unplayed_game_dated_before_today_is_upcoming(data_root: Path) -> None:
                     "Chicago Bulls",
                     status="scheduled",
                 ),
+                _game(
+                    6,
+                    "2026-10-28",
+                    "Boston Celtics",
+                    "Miami Heat",
+                    status="scheduled",
+                ),
+                _game(
+                    7,
+                    "2026-10-29",
+                    "Boston Celtics",
+                    "Chicago Bulls",
+                    status="scheduled",
+                ),
             ]
         },
     )
@@ -424,7 +438,7 @@ def test_unplayed_game_dated_before_today_is_upcoming(data_root: Path) -> None:
     schedule = load_schedule(data_root, date(2026, 10, 28), 7)
 
     assert [game["id"] for game in schedule["recent"]] == [1]
-    assert [game["id"] for game in schedule["upcoming"]] == [5]
+    assert [game["id"] for game in schedule["upcoming"]] == [6, 7]
 
 
 def test_games_are_deduplicated_across_team_files(data_root: Path) -> None:
@@ -665,7 +679,7 @@ def test_ncaabb_schedule_names_come_from_college_through_aliases(tmp_path: Path)
             "PAC": [
                 _game(
                     1,
-                    "2026-11-20",
+                    "2026-11-25",
                     "Pacific Tigers",
                     "UNLV Rebels",
                     status="scheduled",
