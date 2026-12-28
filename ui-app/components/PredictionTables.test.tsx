@@ -248,7 +248,7 @@ describe("PredictionTables", () => {
     const recent = [
       { id: 11, date: "2026-10-22", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 100, awayScore: 90,
         h2h: { home: -150, away: 130 },
-        spreads: { home: -5.5, away: 5.5, home_link: "https://book/alpha", away_link: "https://book/beta" } },
+        spreads: { home: -5.5, away: 5.5, home_price: -110, away_price: -105, home_link: "https://book/alpha", away_link: "https://book/beta" } },
     ];
     const upcoming = [
       { id: 12, date: "2026-10-30", homeTeam: "Gamma", awayTeam: "Delta", homeScore: null, awayScore: null,
@@ -258,8 +258,8 @@ describe("PredictionTables", () => {
     render(<PredictionTables schedule={{ ...schedule, recent, upcoming }} scores={teamScores(upcoming)} />);
     fireEvent.click(screen.getByText(/Recent games/));
 
-    expect(screen.getByRole("link", { name: "+5.5" }).getAttribute("href")).toBe("https://book/beta");
-    expect(screen.getByRole("link", { name: "-5.5" }).getAttribute("href")).toBe("https://book/alpha");
+    expect(screen.getByRole("link", { name: "+5.5 (-105)" }).getAttribute("href")).toBe("https://book/beta");
+    expect(screen.getByRole("link", { name: "-5.5 (-110)" }).getAttribute("href")).toBe("https://book/alpha");
     expect(screen.getByText("2026-10-30").closest("tr")?.textContent).toContain("Delta (--,0,90) at Gamma (--,0,100)");
     expect(screen.getByText("2026-10-31").closest("tr")?.textContent).toContain("Zeta (--,--,90) at Epsilon (--,--,100)");
   });

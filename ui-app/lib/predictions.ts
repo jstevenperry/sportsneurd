@@ -34,6 +34,8 @@ export interface H2hPrices {
 export interface SpreadPoints {
   home: number;
   away: number;
+  home_price?: number;
+  away_price?: number;
   home_link?: string;
   away_link?: string;
 }
@@ -42,6 +44,13 @@ export interface SpreadPoints {
 export function formatPrice(price: number | undefined): string {
   if (price === undefined) return "--";
   return price > 0 ? `+${price}` : `${price}`;
+}
+
+export function formatSpread(point: number | undefined, price: number | undefined): string {
+  const formattedPoint = formatPrice(point);
+  return point === undefined || price === undefined
+    ? formattedPoint
+    : `${formattedPoint} (${formatPrice(price)})`;
 }
 
 // True when the predicted winner's h2h price is positive (an underdog), so the pick is a potential upset.
@@ -68,7 +77,7 @@ export function roadWinTooltip(game: ScheduleGame): string {
 export function matchupWithH2h(game: ScheduleGame, prediction: Prediction): string {
   const away = formatPrice(game.h2h?.away);
   const home = formatPrice(game.h2h?.home);
-  return `${game.awayTeam} (${away},${formatPrice(game.spreads?.away)},${prediction.awayScore ?? "-"}) at ${game.homeTeam} (${home},${formatPrice(game.spreads?.home)},${prediction.homeScore ?? "-"})`;
+  return `${game.awayTeam} (${away},${formatSpread(game.spreads?.away, game.spreads?.away_price)},${prediction.awayScore ?? "-"}) at ${game.homeTeam} (${home},${formatSpread(game.spreads?.home, game.spreads?.home_price)},${prediction.homeScore ?? "-"})`;
 }
 
 export interface PredictionSchedule {
@@ -297,8 +306,8 @@ function pill(label: string, tone: string, title?: string, contentHtml?: string)
 function matchupHtml(game: ScheduleGame, prediction: Prediction): string {
   const h2h = game.h2h;
   const spreads = game.spreads;
-  const away = `${escapeHtml(game.awayTeam)} (${linkHtml(formatPrice(h2h?.away), h2h?.away_link)},${linkHtml(formatPrice(spreads?.away), spreads?.away_link)},${escapeHtml(String(prediction.awayScore ?? "-"))})`;
-  const home = `${escapeHtml(game.homeTeam)} (${linkHtml(formatPrice(h2h?.home), h2h?.home_link)},${linkHtml(formatPrice(spreads?.home), spreads?.home_link)},${escapeHtml(String(prediction.homeScore ?? "-"))})`;
+  const away = `${escapeHtml(game.awayTeam)} (${linkHtml(formatPrice(h2h?.away), h2h?.away_link)},${linkHtml(formatSpread(spreads?.away, spreads?.away_price), spreads?.away_link)},${escapeHtml(String(prediction.awayScore ?? "-"))})`;
+  const home = `${escapeHtml(game.homeTeam)} (${linkHtml(formatPrice(h2h?.home), h2h?.home_link)},${linkHtml(formatSpread(spreads?.home, spreads?.home_price), spreads?.home_link)},${escapeHtml(String(prediction.homeScore ?? "-"))})`;
   return `${away} at ${home}`;
 }
 

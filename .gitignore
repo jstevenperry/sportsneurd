@@ -5,3 +5,5 @@ logs/
 .idea/
 
 .daily_scheduler.lock
+
+.manager.lock

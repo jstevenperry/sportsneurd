@@ -146,14 +146,11 @@ def test_invalid_value_error_names_the_environment_key(tmp_path: Path) -> None:
         load_app_settings(store, environ=SECRETS)
 
 
-def test_missing_api_keys_are_all_listed_at_startup(tmp_path: Path) -> None:
+def test_settings_load_without_api_keys(tmp_path: Path) -> None:
     store = SettingsStore(tmp_path / "settings.db")
 
-    with pytest.raises(SettingMissingError) as error:
-        load_app_settings(store, environ={})
-
-    assert "SPORTSNEURD_THEODDSAPI_KEY" in str(error.value)
-    assert "BALLDONTLIE_API_TOKEN" in str(error.value)
+    assert load_app_settings(store, environ={}).simulation_workers == 4
+    assert LiveSettings(store, environ={}).simulation_workers == 4
 
 
 def test_live_settings_reflect_database_change_on_next_read(tmp_path: Path) -> None:
@@ -247,16 +244,14 @@ def test_run_logs_unresolvable_settings_at_error_and_exits(
 
     from sportsneurd import main
 
-    for key in ("SPORTSNEURD_THEODDSAPI_KEY", "BALLDONTLIE_API_TOKEN"):
-        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("SPORTSNEURD_SIMULATION_WORKERS", "0")
     monkeypatch.setenv("SPORTSNEURD_SETTINGS_DB", str(tmp_path / "settings.db"))
 
     with caplog.at_level(logging.ERROR), pytest.raises(SystemExit) as exit_info:
         main.run()
 
     assert exit_info.value.code == 1
-    assert "SPORTSNEURD_THEODDSAPI_KEY" in caplog.text
-    assert "BALLDONTLIE_API_TOKEN" in caplog.text
+    assert "SPORTSNEURD_SIMULATION_WORKERS" in caplog.text
 
 
 def test_env_list_accepts_json_and_comma_text(tmp_path: Path) -> None:

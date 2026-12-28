@@ -314,12 +314,12 @@ describe("buildResultsHtml", () => {
   it("exports linked spreads in recent and upcoming matchups", () => {
     const linked = game({
       h2h: { home: -150, away: 130 },
-      spreads: { home: -5.5, away: 5.5, home_link: "https://book/boston", away_link: "https://book/miami" },
+      spreads: { home: -5.5, away: 5.5, home_price: -110, away_price: -105, home_link: "https://book/boston", away_link: "https://book/miami" },
     });
     const html = buildResultsHtml({ sport: "NBA", schedule: { ...schedule, recent: [linked], upcoming: [linked] }, scores });
 
-    expect(html.match(/href="https:\/\/book\/miami"[^>]*>\+5\.5<\/a>/g)).toHaveLength(2);
-    expect(html.match(/href="https:\/\/book\/boston"[^>]*>-5\.5<\/a>/g)).toHaveLength(2);
+    expect(html.match(/href="https:\/\/book\/miami"[^>]*>\+5\.5 \(-105\)<\/a>/g)).toHaveLength(2);
+    expect(html.match(/href="https:\/\/book\/boston"[^>]*>-5\.5 \(-110\)<\/a>/g)).toHaveLength(2);
   });
 
   it("flags the date and matchup of a predicted upset green, but not the winner", () => {

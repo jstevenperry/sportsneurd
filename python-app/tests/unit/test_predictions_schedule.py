@@ -222,8 +222,8 @@ def test_schedule_uses_snapshots_from_before_the_odds_cutoff(
         {
             "key": "spreads",
             "outcomes": [
-                {"name": "Boston Celtics", "point": -5.5},
-                {"name": "Miami Heat", "point": 5.5},
+                {"name": "Boston Celtics", "point": -5.5, "price": -110},
+                {"name": "Miami Heat", "point": 5.5, "price": -105},
             ],
         }
     )
@@ -237,7 +237,12 @@ def test_schedule_uses_snapshots_from_before_the_odds_cutoff(
     )("NBA", 2)
 
     assert schedule["recent"][0]["h2h"] == {"home": -124, "away": 104}
-    assert schedule["recent"][0]["spreads"] == {"home": -5.5, "away": 5.5}
+    assert schedule["recent"][0]["spreads"] == {
+        "home": -5.5,
+        "away": 5.5,
+        "home_price": -110,
+        "away_price": -105,
+    }
     assert schedule["upcoming"][0]["h2h"] == {"home": -130, "away": 110}
 
 
@@ -252,8 +257,18 @@ def test_schedule_loads_newest_available_spreads_independently_of_h2h(
         {
             "key": "spreads",
             "outcomes": [
-                {"name": "Miami Heat", "point": 5.5, "link": "https://book/miami"},
-                {"name": "Boston Celtics", "point": -5.5, "link": "https://book/boston"},
+                {
+                    "name": "Miami Heat",
+                    "point": 5.5,
+                    "price": -105,
+                    "link": "https://book/miami",
+                },
+                {
+                    "name": "Boston Celtics",
+                    "point": -5.5,
+                    "price": -110,
+                    "link": "https://book/boston",
+                },
             ],
         }
     )
@@ -264,8 +279,8 @@ def test_schedule_loads_newest_available_spreads_independently_of_h2h(
         {
             "key": "spreads",
             "outcomes": [
-                {"name": "Chicago Bulls", "point": 0.0},
-                {"name": "Boston Celtics", "point": 0.0},
+                {"name": "Chicago Bulls", "point": 0.0, "price": -115},
+                {"name": "Boston Celtics", "point": 0.0, "price": -105},
             ],
         }
     ]
@@ -290,11 +305,18 @@ def test_schedule_loads_newest_available_spreads_independently_of_h2h(
     assert recent_row["spreads"] == {
         "home": -5.5,
         "away": 5.5,
+        "home_price": -110,
+        "away_price": -105,
         "home_link": "https://book/boston",
         "away_link": "https://book/miami",
     }
     assert upcoming_row["h2h"] is None
-    assert upcoming_row["spreads"] == {"home": 0.0, "away": 0.0}
+    assert upcoming_row["spreads"] == {
+        "home": 0.0,
+        "away": 0.0,
+        "home_price": -105,
+        "away_price": -115,
+    }
     assert schedule["recent"][0]["spreads"] is None
 
 

@@ -26,7 +26,7 @@ class SettingInvalidError(RuntimeError):
 
 
 ENV_PREFIX = "SPORTSNEURD_"
-REQUIRED_SECRET_KEYS = ("SPORTSNEURD_THEODDSAPI_KEY", "BALLDONTLIE_API_TOKEN")
+SECRET_KEYS = ("SPORTSNEURD_THEODDSAPI_KEY", "BALLDONTLIE_API_TOKEN")
 COMMA_SEPARATED_FIELDS = frozenset(
     {"cors_allowed_origins", "odds_schedule_sports", "download_schedule_sports"}
 )
@@ -48,26 +48,12 @@ def load_app_settings(
     store: SettingsStore,
     environ: Mapping[str, str] = os.environ,
     overrides: Mapping[str, str] | None = None,
-    check_secrets: bool = True,
 ) -> AppSettings:
     values: dict[str, object] = {}
     for key, name in _app_setting_keys().items():
         raw = _resolve_optional(key, store, environ, overrides)
         if raw is not None:
             values[name] = _parse_field(name, raw)
-
-    missing = [
-        key
-        for key in REQUIRED_SECRET_KEYS
-        if check_secrets and _resolve_optional(key, store, environ, overrides) is None
-    ]
-    if missing:
-        raise SettingMissingError(
-            "required settings are not set: "
-            + ", ".join(missing)
-            + f" (define the environment variables or set them on the ADMIN screen; "
-            f"database: {store.path})"
-        )
 
     try:
         return AppSettings(_env_file=None, **values)
@@ -242,7 +228,7 @@ def admin_setting_rows(
                 "restartRequired": name in RESTART_REQUIRED_FIELDS,
             }
         )
-    for key in REQUIRED_SECRET_KEYS:
+    for key in SECRET_KEYS:
         raw = _resolve_optional(key, store, environ)
         if raw is None:
             source, value = None, ""
@@ -266,13 +252,13 @@ def update_admin_setting(
     store: SettingsStore,
     environ: MutableMapping[str, str] = os.environ,
 ) -> None:
-    if key in REQUIRED_SECRET_KEYS:
+    if key in SECRET_KEYS:
         if not value.strip():
             raise SettingInvalidError(f"{key} must not be empty")
     elif key not in _app_setting_keys():
         raise SettingInvalidError(f"unknown setting {key}")
     try:
-        load_app_settings(store, environ, overrides={key: value}, check_secrets=False)
+        load_app_settings(store, environ, overrides={key: value})
     except ValidationError as error:
         raise SettingInvalidError(f"invalid value for {key}: {error}") from error
     set_admin_setting(key, value, store, environ)

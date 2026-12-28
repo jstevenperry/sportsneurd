@@ -5,6 +5,7 @@ import {
   formatDataDate,
   formatOddsDateTime,
   formatPrice,
+  formatSpread,
   isPotentialUpset,
   PREDICTION_TITLES,
   predict,
@@ -39,8 +40,8 @@ function MatchupCell({ game, prediction }: { game: ScheduleGame; prediction: Pre
   const spreads = game.spreads;
   return (
     <>
-      {game.awayTeam} (<LinkedText text={formatPrice(h2h?.away)} href={h2h?.away_link} />,<LinkedText text={formatPrice(spreads?.away)} href={spreads?.away_link} />,{prediction.awayScore ?? "-"}) at{" "}
-      {game.homeTeam} (<LinkedText text={formatPrice(h2h?.home)} href={h2h?.home_link} />,<LinkedText text={formatPrice(spreads?.home)} href={spreads?.home_link} />,{prediction.homeScore ?? "-"})
+      {game.awayTeam} (<LinkedText text={formatPrice(h2h?.away)} href={h2h?.away_link} />,<LinkedText text={formatSpread(spreads?.away, spreads?.away_price)} href={spreads?.away_link} />,{prediction.awayScore ?? "-"}) at{" "}
+      {game.homeTeam} (<LinkedText text={formatPrice(h2h?.home)} href={h2h?.home_link} />,<LinkedText text={formatSpread(spreads?.home, spreads?.home_price)} href={spreads?.home_link} />,{prediction.homeScore ?? "-"})
     </>
   );
 }
