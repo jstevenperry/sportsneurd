@@ -1,7 +1,7 @@
-import { useState } from "react";
 import { formatDuration } from "@/lib/format-duration";
 import {
   bookmakerPickedWrong,
+  hasOdds,
   betCellPayout,
   betPayout,
   betTotal,
@@ -14,6 +14,7 @@ import {
   formatSpread,
   h2hBet,
   isPotentialUpset,
+  netPayout,
   PREDICTION_TITLES,
   predict,
   recentPickTone,
@@ -31,8 +32,13 @@ import {
 interface PredictionTablesProps {
   schedule: PredictionSchedule;
   scores: ReadonlyMap<string, string>;
+  sport: string;
   networksUsed?: number | null;
   elapsedMillis?: number | null;
+  hideRecentNoOdds: boolean;
+  onToggleRecentNoOdds: () => void;
+  hideNoOdds: boolean;
+  onToggleNoOdds: () => void;
 }
 
 function LinkedText({ text, href }: { text: string; href?: string }) {
@@ -64,13 +70,13 @@ function DateCell({ game }: { game: ScheduleGame }) {
   );
 }
 
-// A "--" cell when no bet can be placed, a NO BET pill when a rule blocks it, otherwise the settled amount.
+// A labeled cell (NO ODDS, NO SCORE, NO FINAL SCORE) with its reason as a tooltip, a NO BET pill when a rule blocks it, otherwise the settled amount.
 function BetCellView({ cell }: { cell: BetCell }) {
-  if (cell.kind === "none") return <td>--</td>;
+  if (cell.kind === "unavailable") return <td><span className="pill-label prediction-indicator unavailable-pill" title={cell.tooltip}>{cell.label}</span></td>;
   if (cell.kind === "blocked") {
     return (
       <td>
-        <span className="pill-label prediction-indicator no-bet-pill" title={cell.reasons.join(" ")}>NO BET</span>
+        <span className="pill-label prediction-indicator no-bet-pill" title={cell.reasons.join("\n")}>NO BET</span>
       </td>
     );
   }
@@ -93,23 +99,35 @@ function NoDataSwitch({ hidden, onToggle, subject }: { hidden: boolean; onToggle
   );
 }
 
-export function PredictionTables({ schedule, scores, networksUsed = null, elapsedMillis = null }: PredictionTablesProps) {
-  const [hideNoOdds, setHideNoOdds] = useState(false);
-  const recentBets = schedule.recent.map((game) => ({
-    game,
-    prediction: predict(game, scores),
-    tone: recentPickTone(game, scores),
-    h2h: h2hBet(game, scores),
-    spread: spreadBet(game, scores),
-  }));
+export function PredictionTables({
+  schedule,
+  scores,
+  sport,
+  networksUsed = null,
+  elapsedMillis = null,
+  hideRecentNoOdds,
+  onToggleRecentNoOdds,
+  hideNoOdds,
+  onToggleNoOdds,
+}: PredictionTablesProps) {
+  const recentBets = schedule.recent
+    .filter((game) => !hideRecentNoOdds || hasOdds(game))
+    .map((game) => ({
+      game,
+      prediction: predict(game, scores),
+      tone: recentPickTone(game, scores),
+      h2h: h2hBet(game, scores),
+      spread: spreadBet(game, scores, sport),
+    }));
   const recentH2hTotal = betTotal(recentBets.map((bet) => bet.h2h));
   const recentSpreadTotal = betTotal(recentBets.map((bet) => bet.spread));
   const recentBetCells = [...recentBets.map((bet) => bet.h2h), ...recentBets.map((bet) => bet.spread)];
   const recentWagered = betWagered(recentBetCells);
   const recentPayout = betPayout(recentBetCells);
+  const recentNet = netPayout(recentPayout, recentWagered);
   const upcomingRows = schedule.upcoming
     .map((game) => ({ game, prediction: predict(game, scores) }))
-    .filter(({ game, prediction }) => prediction.winner !== null && (!hideNoOdds || game.h2h != null || game.spreads != null));
+    .filter(({ game, prediction }) => prediction.winner !== null && (!hideNoOdds || hasOdds(game)));
   return (
     <>
       <p className="predictions-meta">
@@ -143,6 +161,7 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
       <details>
         <summary>
           <strong>Recent games ({schedule.windowStart} to {schedule.today})</strong>
+          <NoDataSwitch hidden={hideRecentNoOdds} onToggle={onToggleRecentNoOdds} subject="ODDS" />
         </summary>
         {schedule.recent.length === 0 ? (
           <p>No final games in the lookback window.</p>
@@ -150,18 +169,17 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
           <>
             <p className="predictions-meta">
               <span>{`Total wagered: ${formatDollars(recentWagered)}`}</span>
-              <span>{`Total payout: ${formatDollars(recentPayout)}`}</span>
-              <span>{`H2H total: ${formatBetAmount(recentH2hTotal)}`}</span>
-              <span>{`Spread total: ${formatBetAmount(recentSpreadTotal)}`}</span>
+              <span title={PREDICTION_TITLES.payout}>{`TOTAL PAYOUT: ${formatDollars(recentPayout)}`}</span>
+              <span title={PREDICTION_TITLES.net}>{`NET: ${formatDollars(recentNet)}`}</span>
             </p>
           <table className="prediction-table">
             <thead>
               <tr>
                 <th>Date</th>
-                <th>Matchup <span className="section-note">AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)</span></th>
+                <th>Matchup <span className="section-note">AWAY (H2H,SPREAD,CONFIDENCE) AT HOME (H2H,SPREAD,CONFIDENCE)</span></th>
                 <th>Final Score</th>
-                <th>H2H ($100)</th>
-                <th>Spread ($100)</th>
+                <th>H2H ($1)</th>
+                <th>Spread ($1)</th>
               </tr>
             </thead>
             <tbody>
@@ -188,6 +206,13 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
                 );
               })}
             </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={3} />
+                <td><strong>{formatBetAmount(recentH2hTotal)}</strong></td>
+                <td><strong>{formatBetAmount(recentSpreadTotal)}</strong></td>
+              </tr>
+            </tfoot>
           </table>
           </>
         )}
@@ -197,14 +222,14 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
       <details open>
         <summary>
           <strong>Upcoming games</strong>
-          <NoDataSwitch hidden={hideNoOdds} onToggle={() => setHideNoOdds((hidden) => !hidden)} subject="ODDS" />
+          <NoDataSwitch hidden={hideNoOdds} onToggle={onToggleNoOdds} subject="ODDS" />
         </summary>
         <table className="prediction-table upcoming-table">
           <thead>
             <tr>
               <th>Date</th>
               <th>
-                Matchup <span className="section-note">AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)</span>
+                Matchup <span className="section-note">AWAY (H2H,SPREAD,CONFIDENCE) AT HOME (H2H,SPREAD,CONFIDENCE)</span>
               </th>
               <th>Predicted Winner</th>
             </tr>

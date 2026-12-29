@@ -1020,7 +1020,8 @@ button:disabled {
   color: #fff;
 }
 
-.predictions .no-bet-pill {
+.predictions .no-bet-pill,
+.predictions .unavailable-pill {
   background: #e5e7eb;
   color: #111827;
 }

@@ -1,8 +1,30 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { useState, type ComponentProps } from "react";
 import { describe, expect, it } from "vitest";
-import { PredictionTables } from "@/components/PredictionTables";
+import { PredictionTables as BasePredictionTables } from "@/components/PredictionTables";
 import type { PredictionSchedule, ScheduleGame } from "@/lib/predictions";
+
+type TableProps = Omit<
+  ComponentProps<typeof BasePredictionTables>,
+  "sport" | "hideRecentNoOdds" | "onToggleRecentNoOdds" | "hideNoOdds" | "onToggleNoOdds"
+> & { sport?: string };
+
+// Defaults to NBA so the rendering tests keep their existing fixtures. Holds the toggle state the parent would own.
+function PredictionTables({ sport = "nba", ...props }: TableProps) {
+  const [hideRecentNoOdds, setHideRecentNoOdds] = useState(false);
+  const [hideNoOdds, setHideNoOdds] = useState(false);
+  return (
+    <BasePredictionTables
+      sport={sport}
+      hideRecentNoOdds={hideRecentNoOdds}
+      onToggleRecentNoOdds={() => setHideRecentNoOdds((hidden) => !hidden)}
+      hideNoOdds={hideNoOdds}
+      onToggleNoOdds={() => setHideNoOdds((hidden) => !hidden)}
+      {...props}
+    />
+  );
+}
 
 function game(overrides: Partial<ScheduleGame>): ScheduleGame {
   return {
@@ -118,24 +140,46 @@ describe("PredictionTables", () => {
     ];
     const { container } = render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={teamScores(upcoming)} />);
 
-    const upcomingTable = container.querySelector(".upcoming-table") as HTMLElement;
-    const radio = screen.getByRole("radio", { name: "Hide NO ODDS games" }) as HTMLInputElement;
+    const upcomingDetails = container.querySelectorAll("details")[1] as HTMLElement;
+    const upcomingTable = upcomingDetails.querySelector(".upcoming-table") as HTMLElement;
+    const radio = within(upcomingDetails).getByRole("radio", { name: "Hide NO ODDS games" }) as HTMLInputElement;
     expect(radio.checked).toBe(false);
     expect(within(upcomingTable).queryAllByText("Gamma", { exact: false }).length).toBeGreaterThan(0);
 
     fireEvent.click(radio);
     expect(radio.checked).toBe(true);
-    expect(screen.getByRole("radio", { name: "Show NO ODDS games" })).not.toBeNull();
+    expect(within(upcomingDetails).getByRole("radio", { name: "Show NO ODDS games" })).not.toBeNull();
     expect(within(upcomingTable).queryAllByText("Gamma", { exact: false })).toHaveLength(0);
     expect(within(upcomingTable).queryAllByText("Alpha", { exact: false }).length).toBeGreaterThan(0);
     expect(within(upcomingTable).queryAllByText("Epsilon", { exact: false }).length).toBeGreaterThan(0);
+  });
+
+  it("hides recent games without odds from a separate switch in the Recent games header", () => {
+    const recent = [
+      game({ id: 1, date: "2026-10-22", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 100, awayScore: 90, h2h: { home: -110, away: -110 }, spreads: null }),
+      game({ id: 2, date: "2026-10-23", homeTeam: "Gamma", awayTeam: "Delta", homeScore: 100, awayScore: 90, h2h: null, spreads: null }),
+    ];
+    const { container } = render(<PredictionTables schedule={{ ...schedule, recent, upcoming: [] }} scores={teamScores(recent)} />);
+
+    const recentDetails = container.querySelectorAll("details")[0] as HTMLElement;
+    const upcomingDetails = container.querySelectorAll("details")[1] as HTMLElement;
+    const recentRadio = within(recentDetails).getByRole("radio", { name: "Hide NO ODDS games", hidden: true }) as HTMLInputElement;
+    expect(recentRadio.checked).toBe(false);
+    expect(within(recentDetails).queryAllByText("Gamma", { exact: false }).length).toBeGreaterThan(0);
+
+    fireEvent.click(recentRadio);
+    expect(recentRadio.checked).toBe(true);
+    expect(within(recentDetails).getByRole("radio", { name: "Show NO ODDS games", hidden: true })).not.toBeNull();
+    expect(within(recentDetails).queryAllByText("Gamma", { exact: false })).toHaveLength(0);
+    expect(within(recentDetails).queryAllByText("Alpha", { exact: false }).length).toBeGreaterThan(0);
+    expect(within(upcomingDetails).getByRole("radio", { name: "Hide NO ODDS games" })).not.toBeNull();
   });
 
   it("does not collapse Upcoming games when the radio button is clicked", () => {
     const { container } = render(<PredictionTables schedule={schedule} scores={new Map()} />);
 
     const details = container.querySelectorAll("details")[1];
-    fireEvent.click(screen.getByRole("radio", { name: "Hide NO ODDS games" }));
+    fireEvent.click(within(details as HTMLElement).getByRole("radio", { name: "Hide NO ODDS games" }));
     expect(details?.open).toBe(true);
   });
 
@@ -145,7 +189,7 @@ describe("PredictionTables", () => {
     ];
     render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={new Map()} />);
 
-    const legend = screen.getByText("AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)");
+    const legend = screen.getByText("AWAY (H2H,SPREAD,CONFIDENCE) AT HOME (H2H,SPREAD,CONFIDENCE)");
     expect(legend.closest("th")?.textContent).toContain("Matchup");
     expect(screen.getByRole("columnheader", { name: "Predicted Winner" })).not.toBeNull();
     expect(legend.classList.contains("section-note")).toBe(true);
@@ -155,7 +199,7 @@ describe("PredictionTables", () => {
     const recent = [
       { id: 1, date: "2026-10-22", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 110, awayScore: 90 },
       { id: 2, date: "2026-10-23", homeTeam: "Gamma", awayTeam: "Delta", homeScore: 80, awayScore: 95 },
-      { id: 3, date: "2026-10-24", homeTeam: "Alpha", awayTeam: "Unknown", homeScore: 110, awayScore: 90 },
+      { id: 3, date: "2026-10-24", homeTeam: "Unknown Home", awayTeam: "Unknown Away", homeScore: 110, awayScore: 90 },
     ];
     const scores = new Map([
       ["Alpha", "100"],
@@ -192,7 +236,7 @@ describe("PredictionTables", () => {
       { id: 2, date: "2026-10-22", homeTeam: "Beta", awayTeam: "Alpha", homeScore: 100, awayScore: 80, h2h: { home: 130, away: -150 } },
       { id: 3, date: "2026-10-23", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 80, awayScore: 100, h2h: null },
       { id: 4, date: "2026-10-24", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 100, awayScore: 80, h2h: { home: -150, away: 130 } },
-      { id: 5, date: "2026-10-25", homeTeam: "Unknown", awayTeam: "Beta", homeScore: 80, awayScore: 100, h2h: { home: -150, away: 130 } },
+      { id: 5, date: "2026-10-25", homeTeam: "Unknown Home", awayTeam: "Unknown Away", homeScore: 80, awayScore: 100, h2h: { home: -150, away: 130 } },
     ];
     const scores = new Map([["Alpha", "100"], ["Beta", "50"]]);
     render(<PredictionTables schedule={{ ...schedule, recent }} scores={scores} />);
@@ -250,7 +294,7 @@ describe("PredictionTables", () => {
     ];
     render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={teamScores(upcoming)} />);
 
-    expect(screen.getByText("AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)")).toBeTruthy();
+    expect(screen.getByText("AWAY (H2H,SPREAD,CONFIDENCE) AT HOME (H2H,SPREAD,CONFIDENCE)")).toBeTruthy();
     expect(screen.getByText(/Beta \(\+130,/)).toBeTruthy();
     expect(screen.getByText(/at Alpha \(-150,/)).toBeTruthy();
   });
@@ -338,7 +382,7 @@ describe("PredictionTables", () => {
       { id: 3, date: "2026-11-01", homeTeam: "Epsilon", awayTeam: "Zeta", homeScore: null, awayScore: null, h2h: { home: 130, away: -150 } },
       { id: 4, date: "2026-11-02", homeTeam: "Eta", awayTeam: "Theta", homeScore: null, awayScore: null, h2h: null },
       { id: 5, date: "2026-11-03", homeTeam: "Iota", awayTeam: "Kappa", homeScore: null, awayScore: null, h2h: { home: 130, away: -150 } },
-      { id: 6, date: "2026-11-04", homeTeam: "Iota", awayTeam: "Unknown", homeScore: null, awayScore: null, h2h: { home: -150, away: 130 } },
+      { id: 6, date: "2026-11-04", homeTeam: "Unknown Home", awayTeam: "Unknown Away", homeScore: null, awayScore: null, h2h: { home: -150, away: 130 } },
     ];
     const scores = new Map([
       ["Beta", "101"],
@@ -365,7 +409,7 @@ describe("PredictionTables", () => {
     expect(cells[2].classList.contains("pick-visitor")).toBe(false);
     expect(upset.closest("td")).toBe(cells[1]);
     expect(upset.getAttribute("title")).toBe(
-      "Possible upset: SportsNeurd picks Beta (+130) to beat Alpha (-150). Positive odds show profit on a $100 bet; negative odds show the amount needed to win $100 profit.",
+      "Possible upset: SportsNeurd picks Beta (+130) to beat Alpha (-150). Positive odds show profit on a $1 bet; negative odds show the amount needed to win $1 profit.",
     );
     expect(upset.classList.contains("upset-pill")).toBe(true);
     expect(Array.from(cells).every((cell) => !cell.classList.contains("upset-cell"))).toBe(true);
@@ -377,7 +421,7 @@ describe("PredictionTables", () => {
     const homeUpsetPill = within(homeUpset).getByText("NEURD ALERT");
     expect(homeUpsetPill.closest("td")).toBe(homeUpset.querySelectorAll("td")[1]);
     expect(homeUpsetPill.getAttribute("title")).toBe(
-      "Possible upset: SportsNeurd picks Epsilon (+130) to beat Zeta (-150). Positive odds show profit on a $100 bet; negative odds show the amount needed to win $100 profit.",
+      "Possible upset: SportsNeurd picks Epsilon (+130) to beat Zeta (-150). Positive odds show profit on a $1 bet; negative odds show the amount needed to win $1 profit.",
     );
     expect(within(homeUpset).queryByText("ROAD WIN")).toBeNull();
     const tie = screen.getByText("2026-11-02").closest("tr") as HTMLElement;
@@ -400,7 +444,7 @@ describe("PredictionTables", () => {
     expect(table?.classList.contains("upcoming-table")).toBe(true);
   });
 
-  it("shows $100 bet results and separate lookback totals for recent games", () => {
+  it("shows $1 bet results and separate lookback totals for recent games", () => {
     const recent = [
       game({
         id: 1,
@@ -430,20 +474,22 @@ describe("PredictionTables", () => {
     ]);
     render(<PredictionTables schedule={{ ...schedule, recent }} scores={scores} />);
 
-    expect(screen.getByRole("columnheader", { name: "H2H ($100)" })).toBeTruthy();
-    expect(screen.getByRole("columnheader", { name: "Spread ($100)" })).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "H2H ($1)" })).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "Spread ($1)" })).toBeTruthy();
     const recentTable = screen.getByText("2026-10-22").closest("table") as HTMLElement;
-    expect(within(recentTable).getByText("+$166.67")).toBeTruthy();
-    expect(within(recentTable).getByText("+$171.43")).toBeTruthy();
-    expect(within(recentTable).getAllByText("+$190.91")).toHaveLength(2);
+    expect(within(recentTable).getByText("+$1.6667")).toBeTruthy();
+    expect(within(recentTable).getByText("+$1.7143")).toBeTruthy();
+    expect(within(recentTable).getAllByText("+$1.9091")).toHaveLength(2);
     expect(within(recentTable).queryAllByText("NO BET")).toHaveLength(0);
-    expect(screen.getByText(/Total wagered: \$400\.00/)).toBeTruthy();
-    expect(screen.getByText(/Total payout: \$719\.92/)).toBeTruthy();
-    expect(screen.getByText(/H2H total: \+\$138\.10/)).toBeTruthy();
-    expect(screen.getByText(/Spread total: \+\$181\.82/)).toBeTruthy();
+    expect(screen.getByText(/Total wagered: \$4.0000/)).toBeTruthy();
+    expect(screen.getByText(/TOTAL PAYOUT: \$7.1992/).getAttribute("title")).toMatch(/stake back on pushes/);
+    expect(screen.getByText(/NET: \$3.1992/).getAttribute("title")).toMatch(/TOTAL WAGERED/);
+    expect(screen.queryByRole("columnheader", { name: "VIG (H2H/Spread)" })).toBeNull();
+    expect(within(recentTable).getByText("+$1.3810").closest("tfoot")).not.toBeNull();
+    expect(within(recentTable).getByText("+$1.8182").closest("tfoot")).not.toBeNull();
   });
 
-  it("labels the spread cell NO BET when the predicted winner's line is more than 10 points", () => {
+  it("labels the spread cell NO BET when the predicted winner's line is more than the NBA limit of 8.5 points", () => {
     const recent = [
       game({
         id: 1,
@@ -453,7 +499,7 @@ describe("PredictionTables", () => {
         homeScore: 130,
         awayScore: 100,
         h2h: { home: -150, away: 130 },
-        spreads: { home: -12.5, away: 12.5, home_price: -110, away_price: -110 },
+        spreads: { home: -9.5, away: 9.5, home_price: -110, away_price: -110 },
       }),
     ];
     const scores = new Map([
@@ -464,9 +510,34 @@ describe("PredictionTables", () => {
 
     const recentTable = screen.getByText("2026-10-22").closest("table") as HTMLElement;
     const noBet = within(recentTable).getByText("NO BET");
-    expect(noBet.getAttribute("title")).toBe("No bet: the spread must be 10 points or less.");
+    expect(noBet.getAttribute("title")).toBe("No bet: spread 9.5 is over the NBA limit of 8.5.");
     expect(noBet.closest("td")).toBe(recentTable.querySelector("tbody tr")?.querySelectorAll("td")[4]);
-    expect(within(recentTable).getByText("+$166.67")).toBeTruthy();
+    expect(within(recentTable).getByText("+$1.6667")).toBeTruthy();
+  });
+
+  it("labels a missing spread market NO ODDS with a tooltip", () => {
+    const recent = [
+      game({
+        id: 1,
+        date: "2026-10-22",
+        homeScore: 130,
+        awayScore: 100,
+        h2h: { home: -150, away: 130 },
+        spreads: null,
+      }),
+    ];
+    const scores = new Map([
+      ["Boston Celtics", "600.0000"],
+      ["Miami Heat", "450.0000"],
+    ]);
+    render(<PredictionTables schedule={{ ...schedule, recent }} scores={scores} />);
+
+    const recentTable = screen.getByText("2026-10-22").closest("table") as HTMLElement;
+    const label = within(recentTable).getByText("NO ODDS");
+    expect(label.getAttribute("title")).toBe("No spread odds for this game.");
+    expect(label.className).toContain("pill-label");
+    expect(label.className).toContain("unavailable-pill");
+    expect(label.closest("td")).toBe(recentTable.querySelector("tbody tr")?.querySelectorAll("td")[4]);
   });
 });
 

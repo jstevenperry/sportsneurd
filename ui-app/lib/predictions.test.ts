@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
-  BET_RULES,
+  spreadRule,
   betCellPayout,
   betPayout,
   betTotal,
   betWagered,
   formatBetAmount,
   formatOddsDateTime,
+  h2hOverround,
+  impliedProbability,
+  netPayout,
+  spreadOverround,
   actualWinner,
   buildResultsHtml,
   h2hBet,
@@ -23,6 +27,8 @@ import {
   type ScheduleGame,
 } from "@/lib/predictions";
 
+
+const noOdds = { kind: "unavailable" as const, label: "NO ODDS" as const, tooltip: "No H2H odds for this game." };
 
 const scores = new Map([
   ["Boston Celtics", "101.2345"],
@@ -99,11 +105,17 @@ describe("predict", () => {
     expect(result.winner).toBe("TIE");
   });
 
-  it("returns no winner when a team is missing from the ranking", () => {
+  it("picks the only team with a score when the other team is missing from the ranking", () => {
     const result = predict(game({ awayTeam: "Unknown Team" }), scores);
 
-    expect(result.winner).toBeNull();
+    expect(result.winner).toBe("Boston Celtics");
     expect(result.awayScore).toBeNull();
+  });
+
+  it("returns no winner when neither team is in the ranking", () => {
+    const result = predict(game({ homeTeam: "Unknown Home", awayTeam: "Unknown Team" }), scores);
+
+    expect(result.winner).toBeNull();
   });
 });
 
@@ -164,7 +176,7 @@ describe("recentPickTone", () => {
   });
 
   it("is none when there is no prediction", () => {
-    expect(recentPickTone(game({ homeTeam: "Unknown" }), scores)).toBe("none");
+    expect(recentPickTone(game({ homeTeam: "Unknown Home", awayTeam: "Unknown Away" }), scores)).toBe("none");
   });
 });
 
@@ -277,14 +289,18 @@ describe("buildResultsHtml", () => {
     const doc = new DOMParser().parseFromString(html, "text/html");
 
     const text = doc.body.textContent ?? "";
-    expect(text).toContain("H2H ($100)");
-    expect(text).toContain("Spread ($100)");
-    expect(text).toContain("H2H total: +$138.10");
-    expect(text).toContain("Spread total: +$181.82");
-    expect(text).toContain("+$166.67");
-    expect(text).toContain("+$171.43");
-    expect(text).toContain("+$190.91");
+    expect(text).toContain("H2H ($1)");
+    expect(text).toContain("Spread ($1)");
+    expect(text).toContain("+$1.3810");
+    expect(text).toContain("+$1.8182");
+    expect(text).toContain("+$1.6667");
+    expect(text).toContain("+$1.7143");
+    expect(text).toContain("+$1.9091");
     expect(text).not.toContain("NO BET");
+    expect(text).toContain("TOTAL PAYOUT: $");
+    expect(text).toContain("NET: $");
+    expect(text).not.toContain("VIG");
+    expect(text).not.toContain("GROSS");
   });
 
   it("left-aligns column headers", () => {
@@ -356,7 +372,7 @@ describe("buildResultsHtml", () => {
   it("labels the matchup header with the H2H and network score format", () => {
     const html = buildResultsHtml({ sport: "NBA", schedule, scores });
 
-    expect(html).toContain("AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)");
+    expect(html).toContain("AWAY (H2H,SPREAD,CONFIDENCE) AT HOME (H2H,SPREAD,CONFIDENCE)");
   });
 
   it("exports linked spreads in recent and upcoming matchups", () => {
@@ -433,7 +449,7 @@ describe("buildResultsHtml", () => {
       game({ id: 2, date: "2026-10-22", homeScore: 110, awayScore: 100, h2h: { home: 130, away: -150 } }),
       game({ id: 3, date: "2026-10-23", homeScore: 90, awayScore: 100, h2h: null }),
       game({ id: 4, date: "2026-10-24", homeScore: 110, awayScore: 100, h2h: null }),
-      game({ id: 5, date: "2026-10-25", awayTeam: "Unknown", homeScore: 90, awayScore: 100, h2h: { home: -150, away: 130 } }),
+      game({ id: 5, date: "2026-10-25", homeTeam: "Unknown Home", awayTeam: "Unknown Away", homeScore: 90, awayScore: 100, h2h: { home: -150, away: 130 } }),
     ];
     const html = buildResultsHtml({ sport: "NBA", schedule: { ...schedule, recent, upcoming: [] }, scores });
     const rows = new DOMParser().parseFromString(html, "text/html").querySelectorAll("tbody tr");
@@ -493,6 +509,63 @@ describe("buildResultsHtml", () => {
   });
 });
 
+describe("HTML export with the NO ODDS toggles", () => {
+  const schedule: PredictionSchedule = {
+    tournamentYear: 2026,
+    today: "2026-10-28",
+    lookbackDays: 7,
+    windowStart: "2026-10-21",
+    dataDate: "2026-10-20",
+    bdlDataDate: "2026-10-21",
+    oddsDataDate: null,
+    recent: [
+      game({ id: 1, date: "2026-10-22", h2h: { home: -150, away: 130 } }),
+      game({ id: 2, date: "2026-10-23" }),
+    ],
+    upcoming: [
+      game({ id: 3, date: "2026-10-30", homeScore: null, awayScore: null, h2h: { home: -150, away: 130 } }),
+      game({ id: 4, date: "2026-10-31", homeScore: null, awayScore: null }),
+    ],
+  };
+
+  const bodyText = (html: string) => new DOMParser().parseFromString(html, "text/html").body.textContent ?? "";
+
+  it("exports only games with odds when the toggles are on", () => {
+    const text = bodyText(buildResultsHtml({ sport: "NBA", schedule, scores, hideRecentNoOdds: true, hideUpcomingNoOdds: true }));
+    expect(text).toContain("2026-10-22");
+    expect(text).not.toContain("2026-10-23");
+    expect(text).toContain("2026-10-30");
+    expect(text).not.toContain("2026-10-31");
+  });
+
+  it("shows NO ODDS as an oval pill with its tooltip", () => {
+    const noOddsSchedule = { ...schedule, recent: [game({ id: 2, date: "2026-10-23", h2h: null, spreads: null })] };
+    const passingScores = new Map([
+      ["Boston Celtics", "600.0000"],
+      ["Miami Heat", "450.0000"],
+    ]);
+    const doc = new DOMParser().parseFromString(
+      buildResultsHtml({ sport: "NBA", schedule: noOddsSchedule, scores: passingScores, hideRecentNoOdds: false, hideUpcomingNoOdds: false }),
+      "text/html",
+    );
+    const label = Array.from(doc.querySelectorAll("span")).find((span) => span.textContent === "NO ODDS");
+    expect(label?.getAttribute("title")).toBe("No H2H odds for this game.");
+    expect(label?.getAttribute("style")).toContain("border-radius:999px");
+  });
+
+  it("exports every game when the toggles are off", () => {
+    const text = bodyText(buildResultsHtml({ sport: "NBA", schedule, scores }));
+    expect(text).toContain("2026-10-23");
+    expect(text).toContain("2026-10-31");
+  });
+
+  it("filters each section by its own toggle", () => {
+    const text = bodyText(buildResultsHtml({ sport: "NBA", schedule, scores, hideRecentNoOdds: true }));
+    expect(text).not.toContain("2026-10-23");
+    expect(text).toContain("2026-10-31");
+  });
+});
+
 describe("predictionsFileName", () => {
   it("includes the sport, season, and local date and time", () => {
     const now = new Date(2026, 11, 20, 12, 42, 5);
@@ -500,7 +573,7 @@ describe("predictionsFileName", () => {
   });
 });
 
-describe("hypothetical $100 bets", () => {
+describe("hypothetical $1 bets", () => {
   // Predicted network scores: home 600 + away 450 = 1050 (> 1000) and a 150 difference (>= 100).
   const passingScores = new Map([
     ["Boston Celtics", "600.0000"],
@@ -509,7 +582,7 @@ describe("hypothetical $100 bets", () => {
 
   it("pays a favorite's moneyline using its American price", () => {
     const g = game({ h2h: { home: -150, away: 130 }, homeScore: 110, awayScore: 100 });
-    expect(h2hBet(g, passingScores)).toEqual({ kind: "settled", amount: 66.67 });
+    expect(h2hBet(g, passingScores)).toEqual({ kind: "settled", amount: 0.6667 });
   });
 
   it("pays an underdog's moneyline at its positive price", () => {
@@ -518,12 +591,12 @@ describe("hypothetical $100 bets", () => {
       ["Boston Celtics", "450.0000"],
       ["Miami Heat", "600.0000"],
     ]);
-    expect(h2hBet(g, awayScores)).toEqual({ kind: "settled", amount: 130 });
+    expect(h2hBet(g, awayScores)).toEqual({ kind: "settled", amount: 1.3 });
   });
 
-  it("loses the $100 stake when the predicted winner loses", () => {
+  it("loses the $1 stake when the predicted winner loses", () => {
     const g = game({ h2h: { home: -150, away: 130 }, homeScore: 90, awayScore: 100 });
-    expect(h2hBet(g, passingScores)).toEqual({ kind: "settled", amount: -100 });
+    expect(h2hBet(g, passingScores)).toEqual({ kind: "settled", amount: -1 });
   });
 
   it("settles the spread on the predicted winner's side, including the line", () => {
@@ -532,25 +605,42 @@ describe("hypothetical $100 bets", () => {
       awayScore: 100,
       spreads: { home: -3.5, away: 3.5, home_price: -110, away_price: -110 },
     });
-    expect(spreadBet(g, passingScores)).toEqual({ kind: "settled", amount: 90.91 });
+    expect(spreadBet(g, passingScores, "nba")).toEqual({ kind: "settled", amount: 0.9091 });
   });
 
-  it("bets the spread when the line is 10 points or less", () => {
+  it.each([
+    ["nfl", 12.5],
+    ["nba", 8.5],
+    ["ncaabb", 8.5],
+    ["mlb", 2.5],
+    ["cfb", 12.5],
+  ])("bets the %s spread when the line is at its limit of %s points", (sport, limit) => {
     const edge = game({
       homeScore: 130,
       awayScore: 100,
-      spreads: { home: -10, away: 10, home_price: -110, away_price: -110 },
+      spreads: { home: -limit, away: limit, home_price: -110, away_price: -110 },
     });
-    expect(spreadBet(edge, passingScores)).toEqual({ kind: "settled", amount: 90.91 });
+    expect(spreadBet(edge, passingScores, sport)).toEqual({ kind: "settled", amount: 0.9091 });
   });
 
-  it("blocks the spread bet when the line is more than 10 points", () => {
+  it.each([
+    ["nfl", 12.6],
+    ["nba", 8.6],
+    ["ncaabb", 8.6],
+    ["mlb", 2.6],
+    ["cfb", 12.6],
+  ])("blocks the %s spread bet when the line is %s points", (sport, line) => {
     const wide = game({
       homeScore: 130,
       awayScore: 100,
-      spreads: { home: -10.5, away: 10.5, home_price: -110, away_price: -110 },
+      spreads: { home: -line, away: line, home_price: -110, away_price: -110 },
     });
-    expect(spreadBet(wide, passingScores)).toEqual({ kind: "blocked", reasons: [BET_RULES.spread] });
+    expect(spreadBet(wide, passingScores, sport)).toEqual({ kind: "blocked", reasons: [spreadRule(sport, line)] });
+  });
+
+  it("states the line and the sport's limit in the NO BET rule text", () => {
+    expect(spreadRule("nfl", 12.6)).toBe("No bet: spread 12.6 is over the NFL limit of 12.5.");
+    expect(spreadRule("ncaabb", 33.5)).toBe("No bet: spread 33.5 is over the NCAABB limit of 8.5.");
   });
 
   it("loses the spread bet when the line is not covered", () => {
@@ -559,7 +649,7 @@ describe("hypothetical $100 bets", () => {
       awayScore: 100,
       spreads: { home: -3.5, away: 3.5, home_price: -110, away_price: -110 },
     });
-    expect(spreadBet(g, passingScores)).toEqual({ kind: "settled", amount: -100 });
+    expect(spreadBet(g, passingScores, "nba")).toEqual({ kind: "settled", amount: -1 });
   });
 
   it("returns zero for a spread push", () => {
@@ -568,70 +658,216 @@ describe("hypothetical $100 bets", () => {
       awayScore: 100,
       spreads: { home: -2, away: 2, home_price: -110, away_price: -110 },
     });
-    expect(spreadBet(g, passingScores)).toEqual({ kind: "settled", amount: 0 });
+    expect(spreadBet(g, passingScores, "nba")).toEqual({ kind: "settled", amount: 0 });
   });
 
-  it("shows no bet when a market has no odds", () => {
-    const g = game({ h2h: null, spreads: { home: -3.5, away: 3.5 } });
-    expect(h2hBet(g, passingScores)).toEqual({ kind: "none" });
-    expect(spreadBet(g, passingScores)).toEqual({ kind: "none" });
+  it("shows NO ODDS when a market has no odds", () => {
+    const g = game({ h2h: null, spreads: null });
+    expect(h2hBet(g, passingScores)).toEqual({ kind: "unavailable", label: "NO ODDS", tooltip: "No H2H odds for this game." });
+    expect(spreadBet(g, passingScores, "nba")).toEqual({
+      kind: "unavailable",
+      label: "NO ODDS",
+      tooltip: "No spread odds for this game.",
+    });
   });
 
-  it("bets the moneyline when the combined network score is 1000 or less and the scores are close", () => {
+  it("shows NO FINAL SCORE when the game has no final score", () => {
+    const g = game({ h2h: { home: -150, away: 130 }, homeScore: null, awayScore: null });
+    expect(h2hBet(g, passingScores)).toEqual({
+      kind: "unavailable",
+      label: "NO FINAL SCORE",
+      tooltip: "No final score for this game.",
+    });
+  });
+
+  it("shows NO SCORE when neither team has a CONFIDENCE score", () => {
+    const g = game({ h2h: { home: -150, away: 130 }, spreads: { home: -3.5, away: 3.5, home_price: -110, away_price: -110 } });
+    const tooltip = "No CONFIDENCE score for Boston Celtics or Miami Heat.";
+    expect(h2hBet(g, new Map())).toEqual({ kind: "unavailable", label: "NO SCORE", tooltip });
+    expect(spreadBet(g, new Map(), "nba")).toEqual({ kind: "unavailable", label: "NO SCORE", tooltip });
+  });
+
+  it("applies the 1000 rule to the only CONFIDENCE score and bets that team", () => {
+    const g = game({ h2h: { home: -150, away: 130 }, homeScore: 110, awayScore: 100 });
+    expect(h2hBet(g, new Map([["Boston Celtics", "600.0000"]]))).toEqual({
+      kind: "blocked",
+      reasons: ["No bet: CONFIDENCE 600.0 is below 1000. Miami Heat has no CONFIDENCE score."],
+    });
+    expect(h2hBet(g, new Map([["Boston Celtics", "1000.0000"]]))).toEqual({ kind: "settled", amount: 0.6667 });
+  });
+
+  it("bets the moneyline when the combined network score is exactly 1000", () => {
+    const scores = new Map([
+      ["Boston Celtics", "510.0000"],
+      ["Miami Heat", "490.0000"],
+    ]);
+    const g = game({ h2h: { home: -150, away: 130 }, homeScore: 110, awayScore: 100 });
+    expect(h2hBet(g, scores)).toEqual({ kind: "settled", amount: 0.6667 });
+  });
+
+  it("blocks the moneyline and spread bets when the combined network score is below 1000", () => {
     const scores = new Map([
       ["Boston Celtics", "500.0000"],
       ["Miami Heat", "480.0000"],
     ]);
-    const g = game({ h2h: { home: -150, away: 130 }, homeScore: 110, awayScore: 100 });
-    expect(h2hBet(g, scores)).toEqual({ kind: "settled", amount: 66.67 });
+    const g = game({
+      h2h: { home: -150, away: 130 },
+      spreads: { home: -5.5, away: 5.5, home_price: -110, away_price: -110 },
+      homeScore: 110,
+      awayScore: 100,
+    });
+    const reason = "No bet: combined CONFIDENCE 980.0 is below 1000.";
+    expect(h2hBet(g, scores)).toEqual({ kind: "blocked", reasons: [reason] });
+    expect(spreadBet(g, scores, "nba")).toEqual({ kind: "blocked", reasons: [reason] });
   });
 
-  it("shows no bet when a predicted network score is missing", () => {
-    const g = game({ h2h: { home: -150, away: 130 } });
-    expect(h2hBet(g, new Map())).toEqual({ kind: "none" });
+  it("gives one spread NO BET with both reasons when the combined score is low and the spread exceeds 10", () => {
+    const scores = new Map([
+      ["Boston Celtics", "500.0000"],
+      ["Miami Heat", "480.0000"],
+    ]);
+    const g = game({
+      h2h: { home: -150, away: 130 },
+      spreads: { home: -10.5, away: 10.5, home_price: -110, away_price: -110 },
+      homeScore: 130,
+      awayScore: 100,
+    });
+    expect(spreadBet(g, scores, "nba")).toEqual({
+      kind: "blocked",
+      reasons: ["No bet: combined CONFIDENCE 980.0 is below 1000.", spreadRule("nba", 10.5)],
+    });
+  });
+
+  it("places both bets on a NEURD ALERT game even when a rule would block them", () => {
+    const lowScores = new Map([
+      ["Boston Celtics", "50.0000"],
+      ["Miami Heat", "100.0000"],
+    ]);
+    const alert = game({
+      h2h: { home: -150, away: 130 },
+      spreads: { home: 33.5, away: -33.5, home_price: -110, away_price: -110 },
+      homeScore: 50,
+      awayScore: 100,
+    });
+    expect(h2hBet(alert, lowScores)).toEqual({ kind: "settled", amount: 1.3 });
+    expect(spreadBet(alert, lowScores, "ncaabb")).toEqual({ kind: "settled", amount: 0.9091 });
+  });
+
+  it("keeps a NO BET on a blocked game when the bookmaker was right", () => {
+    const lowScores = new Map([
+      ["Boston Celtics", "50.0000"],
+      ["Miami Heat", "100.0000"],
+    ]);
+    const notAlert = game({
+      h2h: { home: 130, away: -150 },
+      homeScore: 50,
+      awayScore: 100,
+    });
+    expect(h2hBet(notAlert, lowScores)).toEqual({
+      kind: "blocked",
+      reasons: ["No bet: combined CONFIDENCE 150.0 is below 1000."],
+    });
+  });
+
+  it("shows NO PROFIT when a win on the H2H bet profits no more than the H2H vig", () => {
+    const seattle = new Map([
+      ["Boston Celtics", "17549.7839"],
+      ["Miami Heat", "1790.2577"],
+    ]);
+    const g = game({ h2h: { home: -2900, away: 1040 }, homeScore: 20, awayScore: 13 });
+    expect(h2hBet(g, seattle)).toEqual({
+      kind: "unavailable",
+      label: "NO PROFIT",
+      tooltip: "No bet: a win profits $0.0345, which does not exceed the $0.0544 H2H vig.",
+    });
+  });
+
+  it("shows NO PROFIT on the spread when a win profits no more than the spread vig", () => {
+    const seattle = new Map([
+      ["Boston Celtics", "17549.7839"],
+      ["Miami Heat", "1790.2577"],
+    ]);
+    const g = game({
+      spreads: { home: -7.5, away: 7.5, home_price: -2900, away_price: 1040 },
+      homeScore: 20,
+      awayScore: 13,
+    });
+    expect(spreadBet(g, seattle, "nfl")).toEqual({
+      kind: "unavailable",
+      label: "NO PROFIT",
+      tooltip: "No bet: a win profits $0.0345, which does not exceed the $0.0544 spread vig.",
+    });
   });
 
   it("totals only the settled bets", () => {
     expect(
       betTotal([
-        { kind: "settled", amount: 66.67 },
-        { kind: "none" },
-        { kind: "none" },
-        { kind: "settled", amount: -100 },
+        { kind: "settled", amount: 0.6667 },
+        noOdds,
+        noOdds,
+        { kind: "settled", amount: -1 },
       ]),
-    ).toBe(-33.33);
+    ).toBe(-0.3333);
   });
 
   it("totals the dollars wagered on settled bets", () => {
     expect(
       betWagered([
-        { kind: "settled", amount: 66.67 },
-        { kind: "none" },
-        { kind: "settled", amount: -100 },
+        { kind: "settled", amount: 0.6667 },
+        noOdds,
+        { kind: "settled", amount: -1 },
       ]),
-    ).toBe(200);
+    ).toBe(2);
   });
 
   it("totals the gross payout: stake plus profit on wins, stake back on pushes, nothing on losses", () => {
     expect(
       betPayout([
-        { kind: "settled", amount: 66.67 },
+        { kind: "settled", amount: 0.6667 },
         { kind: "settled", amount: 0 },
-        { kind: "settled", amount: -100 },
-        { kind: "none" },
+        { kind: "settled", amount: -1 },
+        noOdds,
       ]),
-    ).toBe(266.67);
+    ).toBe(2.6667);
   });
 
-  it("formats settled amounts with a sign and two decimals", () => {
-    expect(formatBetAmount(66.67)).toBe("+$66.67");
-    expect(formatBetAmount(-100)).toBe("-$100.00");
-    expect(formatBetAmount(0)).toBe("$0.00");
+  it("formats settled amounts with a sign and three decimals", () => {
+    expect(formatBetAmount(0.6667)).toBe("+$0.6667");
+    expect(formatBetAmount(-1)).toBe("-$1.0000");
+    expect(formatBetAmount(0)).toBe("$0.0000");
   });
 
   it("shows each settled bet's payout: stake plus profit on wins, stake back on pushes, negative stake on losses", () => {
-    expect(betCellPayout({ kind: "settled", amount: 138 })).toBe(238);
-    expect(betCellPayout({ kind: "settled", amount: 0 })).toBe(100);
-    expect(betCellPayout({ kind: "settled", amount: -100 })).toBe(-100);
+    expect(betCellPayout({ kind: "settled", amount: 1.38 })).toBe(2.38);
+    expect(betCellPayout({ kind: "settled", amount: 0 })).toBe(1);
+    expect(betCellPayout({ kind: "settled", amount: -1 })).toBe(-1);
+  });
+});
+
+describe("vig", () => {
+  it("converts American prices to implied probabilities", () => {
+    expect(impliedProbability(100)).toBeCloseTo(0.5, 10);
+    expect(impliedProbability(-150)).toBeCloseTo(0.6, 10);
+    expect(impliedProbability(138)).toBeCloseTo(100 / 238, 10);
+  });
+
+  it("measures the overround of a two-sided market", () => {
+    const g = game({
+      h2h: { home: -150, away: 130 },
+      spreads: { home: -3.5, away: 3.5, home_price: -110, away_price: -110 },
+    });
+    expect(h2hOverround(g)).toBeCloseTo(0.034783, 5);
+    expect(spreadOverround(g)).toBeCloseTo(0.047619, 5);
+  });
+
+  it("has no overround when a market or one of its prices is missing", () => {
+    const g = game({ spreads: { home: -3.5, away: 3.5 } });
+    expect(h2hOverround(g)).toBeNull();
+    expect(spreadOverround(g)).toBeNull();
+  });
+
+  it("shows NET as total payout minus total wagered", () => {
+    expect(netPayout(719.92, 400)).toBe(319.92);
+    expect(netPayout(300, 400)).toBe(-100);
   });
 });

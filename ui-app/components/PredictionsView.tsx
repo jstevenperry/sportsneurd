@@ -14,6 +14,8 @@ interface PredictionsViewProps {
 export function PredictionsView({ sport }: PredictionsViewProps) {
   const run = useSyncExternalStore(subscribeToRuns, () => getRunState(sport));
   const [lookbackInput, setLookbackInput] = useState(run.lookbackInput);
+  const [hideRecentNoOdds, setHideRecentNoOdds] = useState(false);
+  const [hideNoOdds, setHideNoOdds] = useState(false);
 
   const { phase, error, port, schedule, ranking, networksUsed, elapsedMillis } = run;
   const lookbackValid = /^\d+$/.test(lookbackInput.trim());
@@ -37,6 +39,8 @@ export function PredictionsView({ sport }: PredictionsViewProps) {
       sport,
       schedule,
       scores: scoreByTeam(ranking.rows),
+      hideRecentNoOdds,
+      hideUpcomingNoOdds: hideNoOdds,
     });
     const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
     const link = document.createElement("a");
@@ -83,7 +87,17 @@ export function PredictionsView({ sport }: PredictionsViewProps) {
       )}
 
       {phase === "ready" && schedule && ranking && (
-        <PredictionTables schedule={schedule} scores={scoreByTeam(ranking.rows)} networksUsed={networksUsed} elapsedMillis={elapsedMillis} />
+        <PredictionTables
+          schedule={schedule}
+          scores={scoreByTeam(ranking.rows)}
+          sport={sport}
+          networksUsed={networksUsed}
+          elapsedMillis={elapsedMillis}
+          hideRecentNoOdds={hideRecentNoOdds}
+          onToggleRecentNoOdds={() => setHideRecentNoOdds((hidden) => !hidden)}
+          hideNoOdds={hideNoOdds}
+          onToggleNoOdds={() => setHideNoOdds((hidden) => !hidden)}
+        />
       )}
     </section>
   );
