@@ -20,7 +20,6 @@ from sportsneurd.adapters.balldontlie import (
     BALLDONTLIE_BASE_URL,
     BalldontlieClient,
     RequestThrottle,
-    request_interval_for_sport,
 )
 from sportsneurd.domain.errors import (
     ConflictError,
@@ -269,21 +268,19 @@ class DownloadService:
         resource_root: Path,
         api_token: str | None | Callable[[], str | None],
         throttle: RequestThrottle,
+        request_interval_for: Callable[[str], float],
         base_url: str = BALLDONTLIE_BASE_URL,
         transport: httpx.BaseTransport | None = None,
         today: Callable[[], date] = date.today,
         clock: Callable[[], float] = time.monotonic,
         status: StatusService | None = None,
-        request_interval_for: Callable[[str], float] | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._resource_root = resource_root
         self._api_token_source = api_token if callable(api_token) else (lambda: api_token)
         self._throttle = throttle
         self._sleep = sleep
-        self._request_interval_for = request_interval_for or (
-            lambda sport: request_interval_for_sport(sport, {})
-        )
+        self._request_interval_for = request_interval_for
         self._transport = transport
         self._base_url = base_url
         self._today = today

@@ -2,7 +2,21 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { PredictionTables } from "@/components/PredictionTables";
-import type { PredictionSchedule } from "@/lib/predictions";
+import type { PredictionSchedule, ScheduleGame } from "@/lib/predictions";
+
+function game(overrides: Partial<ScheduleGame>): ScheduleGame {
+  return {
+    id: 1,
+    date: "2026-10-21",
+    homeTeam: "Boston Celtics",
+    awayTeam: "Miami Heat",
+    homeScore: 110,
+    awayScore: 100,
+    invalid: false,
+    ...overrides,
+  };
+}
+
 
 const teamScores = (games: { homeTeam: string; awayTeam: string }[]) =>
   new Map(games.flatMap((game) => [[game.homeTeam, "100"], [game.awayTeam, "90"]] as [string, string][]));
@@ -154,14 +168,10 @@ describe("PredictionTables", () => {
     const correct = screen.getByText("2026-10-22").closest("tr") as HTMLElement;
     const incorrect = screen.getByText("2026-10-23").closest("tr") as HTMLElement;
     const noPrediction = screen.getByText("2026-10-24").closest("tr") as HTMLElement;
-    const check = within(correct).getByTitle("SportsNeurd got this one right");
-    const cross = within(incorrect).getByTitle("SportsNeurd has spawned an agent to re-examine its purpose in life 😭");
-    expect(check.textContent).toBe("\u2713");
-    expect(check.classList.contains("pick-correct")).toBe(true);
-    expect(check.closest("td")).toBe(correct.querySelectorAll("td")[2]);
-    expect(cross.textContent).toBe("INCORRECT");
-    expect(cross.classList.contains("incorrect-indicator")).toBe(true);
-    expect(cross.closest("td")).toBe(incorrect.querySelectorAll("td")[1]);
+    expect(within(correct).queryByTitle("SportsNeurd got this one right")).toBeNull();
+    expect(within(correct).queryByText("\u2713")).toBeNull();
+    expect(within(incorrect).queryByText("INCORRECT")).toBeNull();
+    expect(incorrect.querySelectorAll("td")[1].classList.contains("pick-incorrect")).toBe(true);
     expect(incorrect.querySelectorAll("td")[1].classList.contains("pick-incorrect")).toBe(true);
     expect(incorrect.querySelectorAll("td")[0].classList.contains("pick-incorrect")).toBe(false);
     expect(incorrect.querySelectorAll("td")[2].classList.contains("pick-incorrect")).toBe(false);
@@ -189,7 +199,8 @@ describe("PredictionTables", () => {
 
     for (const date of ["2026-10-21", "2026-10-22"]) {
       const row = screen.getByText(date).closest("tr") as HTMLElement;
-      expect(within(row).getByText("INCORRECT")).toBeTruthy();
+      expect(within(row).queryByText("INCORRECT")).toBeNull();
+      expect(row.querySelectorAll("td")[1].classList.contains("pick-incorrect")).toBe(true);
       expect(within(row).getByTitle("Bookmaker was also wrong on this pick").textContent).toBe("BOOK WRONG");
       expect(within(row).queryByText("NEURD ALERT")).toBeNull();
     }
@@ -248,7 +259,7 @@ describe("PredictionTables", () => {
     const recent = [
       { id: 11, date: "2026-10-22", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 100, awayScore: 90,
         h2h: { home: -150, away: 130 },
-        spreads: { home: -5.5, away: 5.5, home_link: "https://book/alpha", away_link: "https://book/beta" } },
+        spreads: { home: -5.5, away: 5.5, home_price: -110, away_price: -105, home_link: "https://book/alpha", away_link: "https://book/beta" } },
     ];
     const upcoming = [
       { id: 12, date: "2026-10-30", homeTeam: "Gamma", awayTeam: "Delta", homeScore: null, awayScore: null,
@@ -258,8 +269,8 @@ describe("PredictionTables", () => {
     render(<PredictionTables schedule={{ ...schedule, recent, upcoming }} scores={teamScores(upcoming)} />);
     fireEvent.click(screen.getByText(/Recent games/));
 
-    expect(screen.getByRole("link", { name: "+5.5" }).getAttribute("href")).toBe("https://book/beta");
-    expect(screen.getByRole("link", { name: "-5.5" }).getAttribute("href")).toBe("https://book/alpha");
+    expect(screen.getByRole("link", { name: "+5.5 (-105)" }).getAttribute("href")).toBe("https://book/beta");
+    expect(screen.getByRole("link", { name: "-5.5 (-110)" }).getAttribute("href")).toBe("https://book/alpha");
     expect(screen.getByText("2026-10-30").closest("tr")?.textContent).toContain("Delta (--,0,90) at Gamma (--,0,100)");
     expect(screen.getByText("2026-10-31").closest("tr")?.textContent).toContain("Zeta (--,--,90) at Epsilon (--,--,100)");
   });
@@ -388,4 +399,74 @@ describe("PredictionTables", () => {
     const table = screen.getByText("2026-10-30").closest("table");
     expect(table?.classList.contains("upcoming-table")).toBe(true);
   });
+
+  it("shows $100 bet results and separate lookback totals for recent games", () => {
+    const recent = [
+      game({
+        id: 1,
+        date: "2026-10-22",
+        homeTeam: "Boston Celtics",
+        awayTeam: "Miami Heat",
+        homeScore: 110,
+        awayScore: 100,
+        h2h: { home: -150, away: 130 },
+        spreads: { home: -3.5, away: 3.5, home_price: -110, away_price: -110 },
+      }),
+      game({
+        id: 2,
+        date: "2026-10-23",
+        homeTeam: "Chicago Bulls",
+        awayTeam: "Boston Celtics",
+        homeScore: 90,
+        awayScore: 100,
+        h2h: { home: 120, away: -140 },
+        spreads: { home: 3.5, away: -3.5, home_price: -110, away_price: -110 },
+      }),
+    ];
+    const scores = new Map([
+      ["Boston Celtics", "600.0000"],
+      ["Miami Heat", "450.0000"],
+      ["Chicago Bulls", "560.0000"],
+    ]);
+    render(<PredictionTables schedule={{ ...schedule, recent }} scores={scores} />);
+
+    expect(screen.getByRole("columnheader", { name: "H2H ($100)" })).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "Spread ($100)" })).toBeTruthy();
+    const recentTable = screen.getByText("2026-10-22").closest("table") as HTMLElement;
+    expect(within(recentTable).getByText("+$166.67")).toBeTruthy();
+    expect(within(recentTable).getByText("+$171.43")).toBeTruthy();
+    expect(within(recentTable).getAllByText("+$190.91")).toHaveLength(2);
+    expect(within(recentTable).queryAllByText("NO BET")).toHaveLength(0);
+    expect(screen.getByText(/Total wagered: \$400\.00/)).toBeTruthy();
+    expect(screen.getByText(/Total payout: \$719\.92/)).toBeTruthy();
+    expect(screen.getByText(/H2H total: \+\$138\.10/)).toBeTruthy();
+    expect(screen.getByText(/Spread total: \+\$181\.82/)).toBeTruthy();
+  });
+
+  it("labels the spread cell NO BET when the predicted winner's line is more than 10 points", () => {
+    const recent = [
+      game({
+        id: 1,
+        date: "2026-10-22",
+        homeTeam: "Boston Celtics",
+        awayTeam: "Miami Heat",
+        homeScore: 130,
+        awayScore: 100,
+        h2h: { home: -150, away: 130 },
+        spreads: { home: -12.5, away: 12.5, home_price: -110, away_price: -110 },
+      }),
+    ];
+    const scores = new Map([
+      ["Boston Celtics", "600.0000"],
+      ["Miami Heat", "450.0000"],
+    ]);
+    render(<PredictionTables schedule={{ ...schedule, recent }} scores={scores} />);
+
+    const recentTable = screen.getByText("2026-10-22").closest("table") as HTMLElement;
+    const noBet = within(recentTable).getByText("NO BET");
+    expect(noBet.getAttribute("title")).toBe("No bet: the spread must be 10 points or less.");
+    expect(noBet.closest("td")).toBe(recentTable.querySelector("tbody tr")?.querySelectorAll("td")[4]);
+    expect(within(recentTable).getByText("+$166.67")).toBeTruthy();
+  });
 });
+

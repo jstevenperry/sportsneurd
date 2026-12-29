@@ -22,18 +22,18 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from sportsneurd.adapters.balldontlie import RequestThrottle, request_interval_for_sport
+from sportsneurd.adapters.balldontlie import RequestThrottle
 from sportsneurd.adapters.filesystem_resources import FilesystemDatasetProvider
 from sportsneurd.adapters.keras_backend import KerasBackend
 from sportsneurd.adapters.model_repository import FilesystemModelRepository
 from sportsneurd.api.admin import create_admin_router, create_odds_router
-from sportsneurd.api.settings_admin import create_settings_router
 from sportsneurd.api.cfb import create_sport_router as create_cfb_router
 from sportsneurd.api.common import UnhandledErrorMiddleware, install_error_handlers
 from sportsneurd.api.mlb import create_sport_router as create_mlb_router
 from sportsneurd.api.nba import create_sport_router as create_nba_router
 from sportsneurd.api.ncaabb import create_sport_router as create_ncaabb_router
 from sportsneurd.api.nfl import create_sport_router as create_nfl_router
+from sportsneurd.api.settings_admin import create_settings_router
 from sportsneurd.application.batch import BatchService
 from sportsneurd.application.daily_scheduler import (
     LOCK_FILE_NAME,
@@ -67,6 +67,8 @@ from sportsneurd.application.worker_lifecycle import (
     read_log,
 )
 from sportsneurd.config import AppSettings
+from sportsneurd.domain.errors import ConflictError
+from sportsneurd.ports import NoFreePortError, bind_first_free_port
 from sportsneurd.settings_store import (
     LiveSettings,
     SettingInvalidError,
@@ -75,15 +77,14 @@ from sportsneurd.settings_store import (
     default_settings_db_path,
     load_app_settings,
     secret_source,
+    seed_default_settings,
 )
-from sportsneurd.domain.errors import ConflictError
-from sportsneurd.ports import NoFreePortError, bind_first_free_port
 from sportsneurd.sports.cfb.module import CFB
 from sportsneurd.sports.mlb.module import MLB
 from sportsneurd.sports.nba.csv_repository import canonicalize_team
-from sportsneurd.sports.ncaabb.team_names import ncaabb_team_key
 from sportsneurd.sports.nba.module import NBA
 from sportsneurd.sports.ncaabb.module import NCAABB
+from sportsneurd.sports.ncaabb.team_names import ncaabb_team_key
 from sportsneurd.sports.nfl.module import NFL
 from sportsneurd.sports.registry import SportRegistry
 from sportsneurd.status import process_status
@@ -513,7 +514,8 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
 
 def create_application() -> FastAPI:
     store = SettingsStore(default_settings_db_path())
-    settings = load_app_settings(store)
+    seed_default_settings(store)
+    settings = load_app_settings(store, require_secrets=True)
     live = LiveSettings(store)
     registry = SportRegistry((NCAABB, MLB, NFL, CFB, NBA))
     backend = KerasBackend()
@@ -562,9 +564,11 @@ def create_application() -> FastAPI:
     downloads = DownloadService(
         resource_root=settings.resource_root,
         api_token=secret_source("BALLDONTLIE_API_TOKEN", store),
-        throttle=RequestThrottle(),
+        throttle=RequestThrottle(settings.balldontlie_request_interval_seconds),
         status=status,
-        request_interval_for=lambda sport: request_interval_for_sport(sport, os.environ),
+        request_interval_for=lambda _sport: (
+            settings.balldontlie_request_interval_seconds
+        ),
     )
     daily_jobs: list[DailyJob | SlotJob] = [
         SlotJob(
@@ -647,8 +651,9 @@ def run() -> None:
     # so startup failures reach the log.
     logging.basicConfig(level=logging.INFO)
     store = SettingsStore(default_settings_db_path())
+    seed_default_settings(store)
     try:
-        settings = load_app_settings(store)
+        settings = load_app_settings(store, require_secrets=True)
     except (SettingMissingError, SettingInvalidError) as error:
         logger.error("startup failed: %s", error)
         raise SystemExit(1) from error

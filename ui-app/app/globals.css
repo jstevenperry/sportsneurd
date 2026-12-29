@@ -1020,6 +1020,11 @@ button:disabled {
   color: #fff;
 }
 
+.predictions .no-bet-pill {
+  background: #e5e7eb;
+  color: #111827;
+}
+
 .predictions .prediction-table th,
 .predictions .prediction-table td {
   padding: 0.15rem 0.5rem;
@@ -1027,6 +1032,11 @@ button:disabled {
 
 .predictions .prediction-table td:first-child {
   white-space: nowrap;
+}
+
+.predictions .prediction-table th:nth-child(n+4),
+.predictions .prediction-table td:nth-child(n+4) {
+  width: 1%;
 }
 
 .predictions .prediction-table td {

@@ -6,11 +6,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from sportsneurd.api.settings_admin import create_settings_router
-from sportsneurd.settings_store import SettingsStore
+from sportsneurd.settings_store import SettingsStore, seed_default_settings
 
 
 def _client(tmp_path: Path, environ: dict[str, str]) -> TestClient:
     store = SettingsStore(tmp_path / "settings.db")
+    seed_default_settings(store)
     app = FastAPI()
     app.include_router(create_settings_router(store, environ))
     return TestClient(app)
@@ -23,7 +24,7 @@ def test_list_settings_reports_source_for_each_row(tmp_path: Path) -> None:
 
     assert response.status_code == 200
     rows = {row["key"]: row for row in response.json()["settings"]}
-    assert rows["SPORTSNEURD_PORT_START"]["source"] == "default"
+    assert rows["SPORTSNEURD_PORT_START"]["source"] == "database"
 
 
 def test_put_setting_saves_value_and_returns_updated_row(tmp_path: Path) -> None:

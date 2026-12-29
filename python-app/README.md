@@ -42,7 +42,7 @@ SPORTSNEURD_PORT_START=9000 SPORTSNEURD_PORT_END=9010 uv run sportsneurd
 Runtime paths and limits are set with `SPORTSNEURD_` environment variables (or a
 `.env` file).
 
-Settings precedence (applies to every value, including both API keys): an environment variable, when set and non-empty, wins. Otherwise the value saved in the settings database is used. Otherwise the built-in default is used. The ADMIN screen in the UI reads and saves these values through `GET /admin/settings` and `PUT /admin/settings/{key}`. Startup fails with a message naming any required key that has no value.
+Settings precedence (applies to every value, including both API keys): an environment variable, when set and non-empty, wins. Otherwise the value saved in the settings database is used. There are no built-in code defaults. On every start the backend inserts any missing setting into the settings database with its default value; existing database values are never overwritten. A setting that is missing from both the environment and the database stops startup with an error that names it. The ADMIN screen in the UI reads and saves these values through `GET /admin/settings` and `PUT /admin/settings/{key}`. Odds downloads require `SPORTSNEURD_THEODDSAPI_KEY`, and data downloads require `BALLDONTLIE_API_TOKEN`; startup stops if either is missing from both the environment and the database.
 
 | Variable | Purpose |
 | --- | --- |

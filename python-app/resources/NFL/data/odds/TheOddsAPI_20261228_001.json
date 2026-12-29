@@ -1,0 +1,1039 @@
+[
+  {
+    "id": "ca92c191ebf7361ea56f9bbc09a5f51b",
+    "sport_key": "americanfootball_nfl",
+    "sport_title": "NFL",
+    "commence_time": "2026-12-29T01:15:00Z",
+    "home_team": "Detroit Lions",
+    "away_team": "New York Giants",
+    "bookmakers": [
+      {
+        "key": "draftkings",
+        "title": "DraftKings",
+        "last_update": "2026-12-28T21:58:50Z",
+        "link": "https://sportsbook.draftkings.com/event/34118216",
+        "sid": "34118216",
+        "markets": [
+          {
+            "key": "h2h",
+            "last_update": "2026-12-28T21:58:49Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Detroit Lions",
+                "price": -321,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695649_1",
+                "sid": "0ML84695649_1"
+              },
+              {
+                "name": "New York Giants",
+                "price": 260,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695649_3",
+                "sid": "0ML84695649_3"
+              }
+            ]
+          },
+          {
+            "key": "spreads",
+            "last_update": "2026-12-28T21:58:49Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Detroit Lions",
+                "price": -113,
+                "point": -7.0,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695649N700_1",
+                "sid": "0HC84695649N700_1"
+              },
+              {
+                "name": "New York Giants",
+                "price": -106,
+                "point": 7.0,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695649P700_3",
+                "sid": "0HC84695649P700_3"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "be268ce293cf4fad1c0c867a3ca4c257",
+    "sport_key": "americanfootball_nfl",
+    "sport_title": "NFL",
+    "commence_time": "2027-01-01T01:15:00Z",
+    "home_team": "Cincinnati Bengals",
+    "away_team": "Baltimore Ravens",
+    "bookmakers": [
+      {
+        "key": "draftkings",
+        "title": "DraftKings",
+        "last_update": "2026-12-28T21:58:50Z",
+        "link": "https://sportsbook.draftkings.com/event/34118117",
+        "sid": "34118117",
+        "markets": [
+          {
+            "key": "h2h",
+            "last_update": "2026-12-28T21:58:49Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Baltimore Ravens",
+                "price": 329,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695550_3",
+                "sid": "0ML84695550_3"
+              },
+              {
+                "name": "Cincinnati Bengals",
+                "price": -419,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695550_1",
+                "sid": "0ML84695550_1"
+              }
+            ]
+          },
+          {
+            "key": "spreads",
+            "last_update": "2026-12-28T21:58:49Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Baltimore Ravens",
+                "price": -104,
+                "point": 7.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695550P750_3",
+                "sid": "0HC84695550P750_3"
+              },
+              {
+                "name": "Cincinnati Bengals",
+                "price": -115,
+                "point": -7.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695550N750_1",
+                "sid": "0HC84695550N750_1"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "c96a3e9e40569b4ed5a546dff131c61d",
+    "sport_key": "americanfootball_nfl",
+    "sport_title": "NFL",
+    "commence_time": "2027-01-02T21:30:00Z",
+    "home_team": "Jacksonville Jaguars",
+    "away_team": "Washington Commanders",
+    "bookmakers": [
+      {
+        "key": "draftkings",
+        "title": "DraftKings",
+        "last_update": "2026-12-28T21:58:50Z",
+        "link": "https://sportsbook.draftkings.com/event/34118256",
+        "sid": "34118256",
+        "markets": [
+          {
+            "key": "h2h",
+            "last_update": "2026-12-28T21:58:49Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Jacksonville Jaguars",
+                "price": -314,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695699_1",
+                "sid": "0ML84695699_1"
+              },
+              {
+                "name": "Washington Commanders",
+                "price": 254,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695699_3",
+                "sid": "0ML84695699_3"
+              }
+            ]
+          },
+          {
+            "key": "spreads",
+            "last_update": "2026-12-28T21:58:49Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Jacksonville Jaguars",
+                "price": -104,
+                "point": -7.0,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695699N700_1",
+                "sid": "0HC84695699N700_1"
+              },
+              {
+                "name": "Washington Commanders",
+                "price": -115,
+                "point": 7.0,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695699P700_3",
+                "sid": "0HC84695699P700_3"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "67d842cb73300ef923959105698b63bb",
+    "sport_key": "americanfootball_nfl",
+    "sport_title": "NFL",
+    "commence_time": "2027-01-03T01:00:00Z",
+    "home_team": "Los Angeles Chargers",
+    "away_team": "Kansas City Chiefs",
+    "bookmakers": [
+      {
+        "key": "draftkings",
+        "title": "DraftKings",
+        "last_update": "2026-12-28T21:58:50Z",
+        "link": "https://sportsbook.draftkings.com/event/34118150",
+        "sid": "34118150",
+        "markets": [
+          {
+            "key": "h2h",
+            "last_update": "2026-12-28T21:58:49Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Kansas City Chiefs",
+                "price": -346,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695583_3",
+                "sid": "0ML84695583_3"
+              },
+              {
+                "name": "Los Angeles Chargers",
+                "price": 278,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695583_1",
+                "sid": "0ML84695583_1"
+              }
+            ]
+          },
+          {
+            "key": "spreads",
+            "last_update": "2026-12-28T21:58:49Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Kansas City Chiefs",
+                "price": -109,
+                "point": -7.0,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695583N700_3",
+                "sid": "0HC84695583N700_3"
+              },
+              {
+                "name": "Los Angeles Chargers",
+                "price": -110,
+                "point": 7.0,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695583P700_1",
+                "sid": "0HC84695583P700_1"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "e5dd9cc3fd5452d55c250949e946743d",
+    "sport_key": "americanfootball_nfl",
+    "sport_title": "NFL",
+    "commence_time": "2027-01-03T18:00:00Z",
+    "home_team": "Atlanta Falcons",
+    "away_team": "New Orleans Saints",
+    "bookmakers": [
+      {
+        "key": "draftkings",
+        "title": "DraftKings",
+        "last_update": "2026-12-28T21:58:51Z",
+        "link": "https://sportsbook.draftkings.com/event/34118060",
+        "sid": "34118060",
+        "markets": [
+          {
+            "key": "h2h",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Atlanta Falcons",
+                "price": 134,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695493_1",
+                "sid": "0ML84695493_1"
+              },
+              {
+                "name": "New Orleans Saints",
+                "price": -158,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695493_3",
+                "sid": "0ML84695493_3"
+              }
+            ]
+          },
+          {
+            "key": "spreads",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Atlanta Falcons",
+                "price": -110,
+                "point": 3.0,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695493P300_1",
+                "sid": "0HC84695493P300_1"
+              },
+              {
+                "name": "New Orleans Saints",
+                "price": -109,
+                "point": -3.0,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695493N300_3",
+                "sid": "0HC84695493N300_3"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "d9a186d988a3ede2a33e504f4890fe52",
+    "sport_key": "americanfootball_nfl",
+    "sport_title": "NFL",
+    "commence_time": "2027-01-03T18:00:00Z",
+    "home_team": "Miami Dolphins",
+    "away_team": "Buffalo Bills",
+    "bookmakers": [
+      {
+        "key": "draftkings",
+        "title": "DraftKings",
+        "last_update": "2026-12-28T21:58:50Z",
+        "link": "https://sportsbook.draftkings.com/event/34118181",
+        "sid": "34118181",
+        "markets": [
+          {
+            "key": "h2h",
+            "last_update": "2026-12-28T21:58:49Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Buffalo Bills",
+                "price": -1360,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695614_3",
+                "sid": "0ML84695614_3"
+              },
+              {
+                "name": "Miami Dolphins",
+                "price": 820,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695614_1",
+                "sid": "0ML84695614_1"
+              }
+            ]
+          },
+          {
+            "key": "spreads",
+            "last_update": "2026-12-28T21:58:49Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Buffalo Bills",
+                "price": -106,
+                "point": -16.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695614N1650_3",
+                "sid": "0HC84695614N1650_3"
+              },
+              {
+                "name": "Miami Dolphins",
+                "price": -114,
+                "point": 16.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695614P1650_1",
+                "sid": "0HC84695614P1650_1"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "b009f04b4f61b264a5163157c3439dc1",
+    "sport_key": "americanfootball_nfl",
+    "sport_title": "NFL",
+    "commence_time": "2027-01-03T18:00:00Z",
+    "home_team": "Carolina Panthers",
+    "away_team": "Seattle Seahawks",
+    "bookmakers": [
+      {
+        "key": "draftkings",
+        "title": "DraftKings",
+        "last_update": "2026-12-28T21:58:50Z",
+        "link": "https://sportsbook.draftkings.com/event/34118037",
+        "sid": "34118037",
+        "markets": [
+          {
+            "key": "h2h",
+            "last_update": "2026-12-28T21:58:49Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Carolina Panthers",
+                "price": 145,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695470_1",
+                "sid": "0ML84695470_1"
+              },
+              {
+                "name": "Seattle Seahawks",
+                "price": -173,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695470_3",
+                "sid": "0ML84695470_3"
+              }
+            ]
+          },
+          {
+            "key": "spreads",
+            "last_update": "2026-12-28T21:58:49Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Carolina Panthers",
+                "price": -102,
+                "point": 3.0,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695470P300_1",
+                "sid": "0HC84695470P300_1"
+              },
+              {
+                "name": "Seattle Seahawks",
+                "price": -117,
+                "point": -3.0,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695470N300_3",
+                "sid": "0HC84695470N300_3"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "f2e03f9b857485bb13211ee0f5eb5935",
+    "sport_key": "americanfootball_nfl",
+    "sport_title": "NFL",
+    "commence_time": "2027-01-03T18:00:00Z",
+    "home_team": "Cleveland Browns",
+    "away_team": "Indianapolis Colts",
+    "bookmakers": [
+      {
+        "key": "draftkings",
+        "title": "DraftKings",
+        "last_update": "2026-12-28T21:58:50Z",
+        "link": "https://sportsbook.draftkings.com/event/34118098",
+        "sid": "34118098",
+        "markets": [
+          {
+            "key": "h2h",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Cleveland Browns",
+                "price": -229,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695531_1",
+                "sid": "0ML84695531_1"
+              },
+              {
+                "name": "Indianapolis Colts",
+                "price": 191,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695531_3",
+                "sid": "0ML84695531_3"
+              }
+            ]
+          },
+          {
+            "key": "spreads",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Cleveland Browns",
+                "price": -111,
+                "point": -4.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695531N450_1",
+                "sid": "0HC84695531N450_1"
+              },
+              {
+                "name": "Indianapolis Colts",
+                "price": -108,
+                "point": 4.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695531P450_3",
+                "sid": "0HC84695531P450_3"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "c8945d476449633912cf51a346ac98ca",
+    "sport_key": "americanfootball_nfl",
+    "sport_title": "NFL",
+    "commence_time": "2027-01-03T18:00:00Z",
+    "home_team": "Dallas Cowboys",
+    "away_team": "New York Giants",
+    "bookmakers": [
+      {
+        "key": "draftkings",
+        "title": "DraftKings",
+        "last_update": "2026-12-28T21:58:51Z",
+        "link": "https://sportsbook.draftkings.com/event/34118125",
+        "sid": "34118125",
+        "markets": [
+          {
+            "key": "h2h",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Dallas Cowboys",
+                "price": -138,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695558_1",
+                "sid": "0ML84695558_1"
+              },
+              {
+                "name": "New York Giants",
+                "price": 116,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695558_3",
+                "sid": "0ML84695558_3"
+              }
+            ]
+          },
+          {
+            "key": "spreads",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Dallas Cowboys",
+                "price": -110,
+                "point": -2.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695558N250_1",
+                "sid": "0HC84695558N250_1"
+              },
+              {
+                "name": "New York Giants",
+                "price": -110,
+                "point": 2.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695558P250_3",
+                "sid": "0HC84695558P250_3"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "419106b9bcc9f7ef39cfc2d1ee9a3f87",
+    "sport_key": "americanfootball_nfl",
+    "sport_title": "NFL",
+    "commence_time": "2027-01-03T18:00:00Z",
+    "home_team": "Tampa Bay Buccaneers",
+    "away_team": "Los Angeles Rams",
+    "bookmakers": [
+      {
+        "key": "draftkings",
+        "title": "DraftKings",
+        "last_update": "2026-12-28T21:58:50Z",
+        "link": "https://sportsbook.draftkings.com/event/34118148",
+        "sid": "34118148",
+        "markets": [
+          {
+            "key": "h2h",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Los Angeles Rams",
+                "price": -190,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695581_3",
+                "sid": "0ML84695581_3"
+              },
+              {
+                "name": "Tampa Bay Buccaneers",
+                "price": 159,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695581_1",
+                "sid": "0ML84695581_1"
+              }
+            ]
+          },
+          {
+            "key": "spreads",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Los Angeles Rams",
+                "price": -117,
+                "point": -3.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695581N350_3",
+                "sid": "0HC84695581N350_3"
+              },
+              {
+                "name": "Tampa Bay Buccaneers",
+                "price": -103,
+                "point": 3.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695581P350_1",
+                "sid": "0HC84695581P350_1"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "bfe51fa0034c9d22a69ffd80e2d717f5",
+    "sport_key": "americanfootball_nfl",
+    "sport_title": "NFL",
+    "commence_time": "2027-01-03T18:00:00Z",
+    "home_team": "New York Jets",
+    "away_team": "Minnesota Vikings",
+    "bookmakers": [
+      {
+        "key": "draftkings",
+        "title": "DraftKings",
+        "last_update": "2026-12-28T21:58:50Z",
+        "link": "https://sportsbook.draftkings.com/event/34118201",
+        "sid": "34118201",
+        "markets": [
+          {
+            "key": "h2h",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Minnesota Vikings",
+                "price": -202,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695634_3",
+                "sid": "0ML84695634_3"
+              },
+              {
+                "name": "New York Jets",
+                "price": 169,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695634_1",
+                "sid": "0ML84695634_1"
+              }
+            ]
+          },
+          {
+            "key": "spreads",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Minnesota Vikings",
+                "price": -107,
+                "point": -4.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695634N450_3",
+                "sid": "0HC84695634N450_3"
+              },
+              {
+                "name": "New York Jets",
+                "price": -112,
+                "point": 4.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695634P450_1",
+                "sid": "0HC84695634P450_1"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "d0ffa5ed13cbd7610f9176041464404a",
+    "sport_key": "americanfootball_nfl",
+    "sport_title": "NFL",
+    "commence_time": "2027-01-03T18:00:00Z",
+    "home_team": "Tennessee Titans",
+    "away_team": "Pittsburgh Steelers",
+    "bookmakers": [
+      {
+        "key": "draftkings",
+        "title": "DraftKings",
+        "last_update": "2026-12-28T21:58:50Z",
+        "link": "https://sportsbook.draftkings.com/event/34118235",
+        "sid": "34118235",
+        "markets": [
+          {
+            "key": "h2h",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Pittsburgh Steelers",
+                "price": -123,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695678_3",
+                "sid": "0ML84695678_3"
+              },
+              {
+                "name": "Tennessee Titans",
+                "price": 104,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695678_1",
+                "sid": "0ML84695678_1"
+              }
+            ]
+          },
+          {
+            "key": "spreads",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Pittsburgh Steelers",
+                "price": -107,
+                "point": -1.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695678N150_3",
+                "sid": "0HC84695678N150_3"
+              },
+              {
+                "name": "Tennessee Titans",
+                "price": -112,
+                "point": 1.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695678P150_1",
+                "sid": "0HC84695678P150_1"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "08abdb683fcb6d77f66baed136f47283",
+    "sport_key": "americanfootball_nfl",
+    "sport_title": "NFL",
+    "commence_time": "2027-01-03T21:05:00Z",
+    "home_team": "Arizona Cardinals",
+    "away_team": "Las Vegas Raiders",
+    "bookmakers": [
+      {
+        "key": "draftkings",
+        "title": "DraftKings",
+        "last_update": "2026-12-28T21:58:51Z",
+        "link": "https://sportsbook.draftkings.com/event/34118126",
+        "sid": "34118126",
+        "markets": [
+          {
+            "key": "h2h",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Arizona Cardinals",
+                "price": 225,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695559_1",
+                "sid": "0ML84695559_1"
+              },
+              {
+                "name": "Las Vegas Raiders",
+                "price": -274,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695559_3",
+                "sid": "0ML84695559_3"
+              }
+            ]
+          },
+          {
+            "key": "spreads",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Arizona Cardinals",
+                "price": -107,
+                "point": 5.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695559P550_1",
+                "sid": "0HC84695559P550_1"
+              },
+              {
+                "name": "Las Vegas Raiders",
+                "price": -112,
+                "point": -5.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695559N550_3",
+                "sid": "0HC84695559N550_3"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "e7820b1226edbb1ef1fddce6b20f963d",
+    "sport_key": "americanfootball_nfl",
+    "sport_title": "NFL",
+    "commence_time": "2027-01-03T21:05:00Z",
+    "home_team": "San Francisco 49ers",
+    "away_team": "Philadelphia Eagles",
+    "bookmakers": [
+      {
+        "key": "draftkings",
+        "title": "DraftKings",
+        "last_update": "2026-12-28T21:58:51Z",
+        "link": "https://sportsbook.draftkings.com/event/34118059",
+        "sid": "34118059",
+        "markets": [
+          {
+            "key": "h2h",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Philadelphia Eagles",
+                "price": 950,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695492_3",
+                "sid": "0ML84695492_3"
+              },
+              {
+                "name": "San Francisco 49ers",
+                "price": -1720,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695492_1",
+                "sid": "0ML84695492_1"
+              }
+            ]
+          },
+          {
+            "key": "spreads",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Philadelphia Eagles",
+                "price": -116,
+                "point": 17.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695492P1750_3",
+                "sid": "0HC84695492P1750_3"
+              },
+              {
+                "name": "San Francisco 49ers",
+                "price": -103,
+                "point": -17.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695492N1750_1",
+                "sid": "0HC84695492N1750_1"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "12089441cea51add4694cdde98b4a5b7",
+    "sport_key": "americanfootball_nfl",
+    "sport_title": "NFL",
+    "commence_time": "2027-01-03T21:25:00Z",
+    "home_team": "Chicago Bears",
+    "away_team": "Detroit Lions",
+    "bookmakers": [
+      {
+        "key": "draftkings",
+        "title": "DraftKings",
+        "last_update": "2026-12-28T21:58:51Z",
+        "link": "https://sportsbook.draftkings.com/event/34118227",
+        "sid": "34118227",
+        "markets": [
+          {
+            "key": "h2h",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Chicago Bears",
+                "price": -204,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695660_1",
+                "sid": "0ML84695660_1"
+              },
+              {
+                "name": "Detroit Lions",
+                "price": 171,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695660_3",
+                "sid": "0ML84695660_3"
+              }
+            ]
+          },
+          {
+            "key": "spreads",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Chicago Bears",
+                "price": -107,
+                "point": -4.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695660N450_1",
+                "sid": "0HC84695660N450_1"
+              },
+              {
+                "name": "Detroit Lions",
+                "price": -112,
+                "point": 4.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695660P450_3",
+                "sid": "0HC84695660P450_3"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "f62dba1e231083f489c391271a1f171c",
+    "sport_key": "americanfootball_nfl",
+    "sport_title": "NFL",
+    "commence_time": "2027-01-04T01:20:00Z",
+    "home_team": "New England Patriots",
+    "away_team": "Denver Broncos",
+    "bookmakers": [
+      {
+        "key": "draftkings",
+        "title": "DraftKings",
+        "last_update": "2026-12-28T21:58:51Z",
+        "link": "https://sportsbook.draftkings.com/event/34118218",
+        "sid": "34118218",
+        "markets": [
+          {
+            "key": "h2h",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Denver Broncos",
+                "price": -156,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695651_3",
+                "sid": "0ML84695651_3"
+              },
+              {
+                "name": "New England Patriots",
+                "price": 132,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695651_1",
+                "sid": "0ML84695651_1"
+              }
+            ]
+          },
+          {
+            "key": "spreads",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Denver Broncos",
+                "price": -109,
+                "point": -3.0,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695651N300_3",
+                "sid": "0HC84695651N300_3"
+              },
+              {
+                "name": "New England Patriots",
+                "price": -110,
+                "point": 3.0,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695651P300_1",
+                "sid": "0HC84695651P300_1"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "37bc346543da471e067b695b862ccfe9",
+    "sport_key": "americanfootball_nfl",
+    "sport_title": "NFL",
+    "commence_time": "2027-01-05T01:15:00Z",
+    "home_team": "Green Bay Packers",
+    "away_team": "Houston Texans",
+    "bookmakers": [
+      {
+        "key": "draftkings",
+        "title": "DraftKings",
+        "last_update": "2026-12-28T21:58:51Z",
+        "link": "https://sportsbook.draftkings.com/event/34118194",
+        "sid": "34118194",
+        "markets": [
+          {
+            "key": "h2h",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Green Bay Packers",
+                "price": -179,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695627_1",
+                "sid": "0ML84695627_1"
+              },
+              {
+                "name": "Houston Texans",
+                "price": 151,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0ML84695627_3",
+                "sid": "0ML84695627_3"
+              }
+            ]
+          },
+          {
+            "key": "spreads",
+            "last_update": "2026-12-28T21:58:50Z",
+            "link": null,
+            "sid": null,
+            "outcomes": [
+              {
+                "name": "Green Bay Packers",
+                "price": -111,
+                "point": -3.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695627N350_1",
+                "sid": "0HC84695627N350_1"
+              },
+              {
+                "name": "Houston Texans",
+                "price": -108,
+                "point": 3.5,
+                "link": "https://sportsbook.draftkings.com/?outcomes=0HC84695627P350_3",
+                "sid": "0HC84695627P350_3"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

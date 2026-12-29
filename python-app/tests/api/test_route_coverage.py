@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sportsneurd.application.batch import BatchService
 from sportsneurd.application.dependencies import ApplicationDependencies
 from sportsneurd.application.training import TrainingOutcome
-from sportsneurd.config import AppSettings
+from settings_helpers import make_settings
 from sportsneurd.domain.metrics import calculate_metrics
 from sportsneurd.domain.schemas import SportSchema
 from sportsneurd.main import create_app
@@ -92,7 +92,7 @@ def _client(tmp_path: Path, training=None) -> TestClient:
         tournaments=_Tournaments(),
         evaluation=_Evaluation(),
     )
-    settings = AppSettings(resource_root=tmp_path)
+    settings = make_settings(resource_root=tmp_path)
     return TestClient(create_app(settings, dependencies))
 
 

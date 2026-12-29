@@ -17,11 +17,11 @@ from sportsneurd.adapters.balldontlie import RequestThrottle
 from sportsneurd.application.data_download import (
     _NBA_RULES,
     RATE_LIMIT_MAX_ATTEMPTS,
-    _is_ncaabb_download_team,
     TRANSPORT_BACKOFF_SECONDS,
     ActiveDownloadJobError,
     DownloadService,
     MissingApiTokenError,
+    _is_ncaabb_download_team,
     _validate_teams,
     format_elapsed,
 )
@@ -150,6 +150,7 @@ def make_service(
         resource_root=tmp_path,
         api_token=token,
         throttle=throttle,
+        request_interval_for=lambda sport: 15.0,
         transport=httpx.MockTransport(handler),
         today=lambda: TODAY,
         clock=clock.time,
@@ -1434,7 +1435,7 @@ def test_ncaabb_keeps_games_against_teams_outside_download_list(tmp_path: Path) 
     assert [game["id"] for game in written["data"]] == [10]
 
 
-def test_ncaabb_requests_are_spaced_one_second_apart(tmp_path: Path) -> None:
+def test_ncaabb_requests_are_spaced_by_configured_interval(tmp_path: Path) -> None:
     clock = FakeClock()
     recorder = Recorder()
     abbreviations = {1: "DUKE", 2: "UNC"}
@@ -1458,4 +1459,4 @@ def test_ncaabb_requests_are_spaced_one_second_apart(tmp_path: Path) -> None:
     wait_for_job(service, job.job_id)
 
     assert len(recorder.requests) == 3
-    assert clock.sleeps == [1.0, 1.0]
+    assert clock.sleeps == [15.0, 15.0]

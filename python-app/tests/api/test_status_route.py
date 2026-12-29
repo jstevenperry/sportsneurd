@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
 from sportsneurd.application.dependencies import ApplicationDependencies
-from sportsneurd.config import AppSettings
+from settings_helpers import make_settings
 from sportsneurd.main import create_app
 from sportsneurd.sports.registry import SportRegistry
 from sportsneurd.status import Outcome, Progress, RunType, StatusService
@@ -34,7 +34,7 @@ def _client(tmp_path: Path, status: StatusService) -> TestClient:
         models=SimpleNamespace(),
         status=status,
     )
-    settings = AppSettings(_env_file=None, resource_root=tmp_path)
+    settings = make_settings(resource_root=tmp_path)
     return TestClient(create_app(settings, dependencies))
 
 

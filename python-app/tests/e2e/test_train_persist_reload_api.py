@@ -9,7 +9,7 @@ from sportsneurd.application.dependencies import ApplicationDependencies
 from sportsneurd.application.evaluation import EvaluationService
 from sportsneurd.application.tournament import TournamentService
 from sportsneurd.application.training import TrainingService
-from sportsneurd.config import AppSettings
+from settings_helpers import make_settings
 from sportsneurd.domain.datasets import TrainingDataset
 from sportsneurd.domain.models import SeasonData
 from sportsneurd.domain.schemas import SportSchema
@@ -71,7 +71,7 @@ def test_synthetic_training_persists_and_reloads_after_application_restart(
         evaluation=evaluation,
         tournaments=tournaments,
     )
-    settings = AppSettings(resource_root=tmp_path)
+    settings = make_settings(resource_root=tmp_path)
     app = create_app(settings, dependencies)
     app.include_router(create_sport_router("synthetic", dependencies, settings))
     client = TestClient(app)

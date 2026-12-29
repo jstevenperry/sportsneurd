@@ -14,7 +14,7 @@ from sportsneurd.application.data_download import (
     parse_seasons,
 )
 from sportsneurd.application.dependencies import ApplicationDependencies
-from sportsneurd.config import AppSettings
+from settings_helpers import make_settings
 from sportsneurd.domain.errors import NotFoundError
 from sportsneurd.main import create_app
 from sportsneurd.sports.registry import SportRegistry
@@ -52,7 +52,7 @@ def _client(tmp_path: Path, downloads: StubDownloads) -> TestClient:
         evaluation=SimpleNamespace(),
         downloads=downloads,
     )
-    settings = AppSettings(_env_file=None, resource_root=tmp_path)
+    settings = make_settings(resource_root=tmp_path)
     return TestClient(create_app(settings, dependencies))
 
 

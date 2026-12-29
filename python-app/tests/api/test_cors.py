@@ -8,6 +8,7 @@ from sportsneurd.application.dependencies import ApplicationDependencies
 from sportsneurd.config import AppSettings
 from sportsneurd.main import create_app
 from sportsneurd.sports.registry import SportRegistry
+from settings_helpers import make_settings, seeded_values
 
 ALLOWED = "http://localhost:3000"
 
@@ -21,8 +22,7 @@ def _client(tmp_path: Path, **settings_overrides) -> TestClient:
         tournaments=SimpleNamespace(),
         evaluation=SimpleNamespace(),
     )
-    settings = AppSettings(
-        _env_file=None,
+    settings = make_settings(
         resource_root=tmp_path,
         **settings_overrides,
     )
@@ -40,15 +40,18 @@ def _preflight(client: TestClient, origin: str):
     )
 
 
-def test_default_allowed_origin_is_next_dev_server() -> None:
-    assert AppSettings(_env_file=None).cors_allowed_origins == [ALLOWED]
+def test_seeded_allowed_origin_is_next_dev_server() -> None:
+    assert make_settings().cors_allowed_origins == [ALLOWED]
 
 
 def test_allowed_origins_read_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(
         "SPORTSNEURD_CORS_ALLOWED_ORIGINS", '["http://a.test", "http://b.test"]'
     )
-    assert AppSettings(_env_file=None).cors_allowed_origins == [
+    settings = AppSettings(
+        _env_file=None, **seeded_values(exclude=["cors_allowed_origins"])
+    )
+    assert settings.cors_allowed_origins == [
         "http://a.test",
         "http://b.test",
     ]

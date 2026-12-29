@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from sportsneurd.application.process_manager import ProcessManager, Worker
-from sportsneurd.config import AppSettings
+from settings_helpers import make_settings
 
 
 def _worker(port: int) -> Worker:
@@ -20,7 +20,7 @@ def _worker(port: int) -> Worker:
 def test_acquire_reaps_worker_that_exits_after_listener_closes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    manager = ProcessManager(AppSettings(_env_file=None, resource_root=tmp_path))
+    manager = ProcessManager(make_settings(resource_root=tmp_path))
     exiting = _worker(8288)
     replacement = _worker(8289)
     manager._workers[exiting.port] = exiting
@@ -41,7 +41,7 @@ def test_acquire_reaps_worker_that_exits_after_listener_closes(
 def test_acquire_reuses_another_worker_after_reaping_exited_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    manager = ProcessManager(AppSettings(_env_file=None, resource_root=tmp_path))
+    manager = ProcessManager(make_settings(resource_root=tmp_path))
     exiting, idle = _worker(8288), _worker(8289)
     manager._workers = {exiting.port: exiting, idle.port: idle}
     response = httpx.Response(200, json={"leaseId": "available"})
@@ -62,7 +62,7 @@ def test_acquire_reuses_another_worker_after_reaping_exited_one(
 def test_acquire_does_not_discard_or_kill_unreachable_live_worker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    manager = ProcessManager(AppSettings(_env_file=None, resource_root=tmp_path))
+    manager = ProcessManager(make_settings(resource_root=tmp_path))
     hung = _worker(8288)
     hung.process.wait.side_effect = subprocess.TimeoutExpired("worker", 1)
     manager._workers[hung.port] = hung

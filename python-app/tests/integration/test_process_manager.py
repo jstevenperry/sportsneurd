@@ -11,14 +11,14 @@ import httpx
 import pytest
 
 from sportsneurd.application.process_manager import ProcessManager, Worker
-from sportsneurd.config import AppSettings
+from settings_helpers import make_settings
 from sportsneurd.ports import NoFreePortError
 
 
 def test_acquire_waits_for_real_exiting_process(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    manager = ProcessManager(AppSettings(_env_file=None, resource_root=tmp_path))
+    manager = ProcessManager(make_settings(resource_root=tmp_path))
     process = subprocess.Popen(
         [sys.executable, "-c", "import sys; sys.stdin.buffer.read(1)"],
         stdin=subprocess.PIPE,
@@ -64,8 +64,7 @@ def test_real_worker_start_reuse_logs_and_idle_exit(tmp_path: Path) -> None:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    settings = AppSettings(
-        _env_file=None,
+    settings = make_settings(
         resource_root=tmp_path,
         port_start=port,
         port_end=port,
@@ -132,8 +131,7 @@ def test_acquire_reports_port_exhaustion(tmp_path: Path) -> None:
         sock.listen()
         port = sock.getsockname()[1]
         manager = ProcessManager(
-            AppSettings(
-                _env_file=None,
+            make_settings(
                 resource_root=tmp_path,
                 port_start=port,
                 port_end=port,
@@ -151,8 +149,7 @@ def test_real_worker_manual_shutdown_when_idle(tmp_path: Path) -> None:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     manager = ProcessManager(
-        AppSettings(
-            _env_file=None,
+        make_settings(
             resource_root=tmp_path,
             port_start=port,
             port_end=port,

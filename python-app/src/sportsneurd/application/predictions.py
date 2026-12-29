@@ -133,17 +133,24 @@ def _market_values(
                 continue
             field = "price" if market_key == "h2h" else "point"
             by_name = {
-                outcome.get("name"): outcome.get(field)
+                outcome.get("name"): (outcome.get(field), outcome.get("price"))
                 for outcome in market.get("outcomes") or []
                 if isinstance(outcome, Mapping)
             }
-            home_price = by_name.get(home)
-            away_price = by_name.get(away)
+            home_value, home_price = by_name.get(home, (None, None))
+            away_value, away_price = by_name.get(away, (None, None))
             number_type = int if market_key == "h2h" else (int, float)
-            if isinstance(home_price, number_type) and isinstance(
-                away_price, number_type
+            if isinstance(home_value, number_type) and isinstance(
+                away_value, number_type
             ):
-                prices = {"home": home_price, "away": away_price}
+                prices = {"home": home_value, "away": away_value}
+                if market_key == "spreads":
+                    for side, price in (
+                        ("home", home_price),
+                        ("away", away_price),
+                    ):
+                        if isinstance(price, (int, float)):
+                            prices[f"{side}_price"] = price
                 if market_key == "h2h":
                     _add_link(prices, "event_link", bookmaker.get("link"))
                 _add_link(prices, "home_link", _outcome_link(market, home))

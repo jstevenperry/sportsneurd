@@ -2,6 +2,7 @@ import socket
 
 import pytest
 
+from settings_helpers import make_settings, seeded_values
 from sportsneurd.config import AppSettings
 from sportsneurd.ports import NoFreePortError, bind_first_free_port
 
@@ -83,8 +84,8 @@ def test_no_free_port_raises_clear_error() -> None:
             sock.close()
 
 
-def test_port_settings_default_to_scan_range() -> None:
-    settings = AppSettings(_env_file=None)
+def test_port_settings_seeded_scan_range() -> None:
+    settings = make_settings()
     assert settings.port_start == 8287
     assert settings.port_end == 8400
 
@@ -92,10 +93,12 @@ def test_port_settings_default_to_scan_range() -> None:
 def test_port_settings_read_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SPORTSNEURD_PORT_START", "9000")
     monkeypatch.setenv("SPORTSNEURD_PORT_END", "9010")
-    settings = AppSettings(_env_file=None)
+    settings = AppSettings(
+        _env_file=None, **seeded_values(exclude=["port_start", "port_end"])
+    )
     assert (settings.port_start, settings.port_end) == (9000, 9010)
 
 
 def test_port_end_below_start_is_rejected() -> None:
     with pytest.raises(ValueError):
-        AppSettings(_env_file=None, port_start=9000, port_end=8999)
+        make_settings(port_start=9000, port_end=8999)

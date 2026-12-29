@@ -3,47 +3,14 @@
 import logging
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 
 import httpx
 
 logger = logging.getLogger(__name__)
 
 BALLDONTLIE_BASE_URL = "https://api.balldontlie.io"
-REQUEST_INTERVAL_SECONDS = 15.0
-NCAABB_REQUEST_INTERVAL_SECONDS = 1.0
 REQUEST_TIMEOUT_SECONDS = 30.0
-REQUEST_INTERVAL_ENV_VAR = "BALLDONTLIE_REQUEST_INTERVAL_SECONDS"
-
-
-def request_interval_for_sport(sport: str, environ: Mapping[str, str]) -> float:
-    """Return the request interval for a sport.
-
-    The environment variable, when set, overrides the default for every sport.
-    """
-    if environ.get(REQUEST_INTERVAL_ENV_VAR, "").strip():
-        return request_interval_from_env(environ)
-    if sport.upper() == "NCAABB":
-        return NCAABB_REQUEST_INTERVAL_SECONDS
-    return REQUEST_INTERVAL_SECONDS
-
-
-def request_interval_from_env(environ: Mapping[str, str]) -> float:
-    """Return the request interval from the environment, or the default."""
-    raw = environ.get(REQUEST_INTERVAL_ENV_VAR)
-    if raw is None or not raw.strip():
-        return REQUEST_INTERVAL_SECONDS
-    try:
-        value = float(raw)
-    except ValueError as exc:
-        raise ValueError(
-            f"{REQUEST_INTERVAL_ENV_VAR} must be a number, got {raw!r}"
-        ) from exc
-    if value <= 0:
-        raise ValueError(
-            f"{REQUEST_INTERVAL_ENV_VAR} must be greater than 0, got {raw!r}"
-        )
-    return value
 
 
 class RequestThrottle:
@@ -51,7 +18,7 @@ class RequestThrottle:
 
     def __init__(
         self,
-        interval_seconds: float = REQUEST_INTERVAL_SECONDS,
+        interval_seconds: float,
         *,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,

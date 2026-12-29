@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from sportsneurd.application.dependencies import ApplicationDependencies
-from sportsneurd.config import AppSettings
+from settings_helpers import make_settings
 from sportsneurd.main import WorkerActivityMiddleware, create_app
 from sportsneurd.sports.registry import SportRegistry
 from sportsneurd.status import Outcome, RunType, StatusService
@@ -31,7 +31,7 @@ def test_worker_status_logs_and_reservation(tmp_path: Path, monkeypatch) -> None
     )
     try:
         app = create_app(
-            AppSettings(_env_file=None, resource_root=tmp_path), dependencies
+            make_settings(resource_root=tmp_path), dependencies
         )
         with TestClient(app) as client:
             status = client.get("/status").json()
@@ -66,7 +66,7 @@ def test_worker_tracks_request_while_body_is_still_arriving(
         models=SimpleNamespace(),
         status=StatusService(),
     )
-    app = create_app(AppSettings(_env_file=None, resource_root=tmp_path), dependencies)
+    app = create_app(make_settings(resource_root=tmp_path), dependencies)
     lifecycle = next(
         item.kwargs["lifecycle"]
         for item in app.user_middleware
@@ -127,7 +127,7 @@ def test_managed_worker_shutdown_requires_idle_and_blocks_new_work(
         status=status,
         batch=SimpleNamespace(activity=lambda: (queued[0], 0)),
     )
-    app = create_app(AppSettings(_env_file=None, resource_root=tmp_path), dependencies)
+    app = create_app(make_settings(resource_root=tmp_path), dependencies)
     lifecycle = next(
         item.kwargs["lifecycle"]
         for item in app.user_middleware
@@ -165,9 +165,7 @@ def test_manual_process_does_not_expose_manager_routes(tmp_path: Path) -> None:
         models=SimpleNamespace(),
         status=StatusService(),
     )
-    client = TestClient(
-        create_app(AppSettings(_env_file=None, resource_root=tmp_path), dependencies)
-    )
+    client = TestClient(create_app(make_settings(resource_root=tmp_path), dependencies))
     assert "role" not in client.get("/status").json()
     assert client.post("/manager/workers/acquire").status_code == 404
     assert client.get("/status/logs").status_code == 404
@@ -186,7 +184,7 @@ def test_worker_metrics_are_available_without_extending_idle(
         models=SimpleNamespace(),
         status=StatusService(),
     )
-    app = create_app(AppSettings(_env_file=None, resource_root=tmp_path), dependencies)
+    app = create_app(make_settings(resource_root=tmp_path), dependencies)
     lifecycle = next(
         item.kwargs["lifecycle"]
         for item in app.user_middleware
@@ -229,7 +227,7 @@ def test_disk_io_failure_does_not_hide_other_process_metrics(
         models=SimpleNamespace(),
         status=StatusService(),
     )
-    app = create_app(AppSettings(_env_file=None, resource_root=tmp_path), dependencies)
+    app = create_app(make_settings(resource_root=tmp_path), dependencies)
 
     response = TestClient(app).get("/status/metrics")
 
@@ -247,7 +245,7 @@ def test_only_one_manager_per_resource_root(tmp_path: Path) -> None:
         models=SimpleNamespace(),
         status=StatusService(),
     )
-    settings = AppSettings(_env_file=None, resource_root=tmp_path, process_manager=True)
+    settings = make_settings(resource_root=tmp_path, process_manager=True)
     with TestClient(create_app(settings, dependencies)) as first:
         assert first.get("/status").json()["managerId"]
         assert first.get("/status").json()["role"] == "manager"
@@ -281,8 +279,7 @@ def test_manager_acquire_release_and_renew_contract(
         models=SimpleNamespace(),
         status=StatusService(),
     )
-    settings = AppSettings(
-        _env_file=None,
+    settings = make_settings(
         resource_root=tmp_path,
         process_manager=True,
         worker_lease_seconds=7.5,
@@ -325,9 +322,7 @@ def test_worker_run_posts_require_current_lease(
         downloads=SimpleNamespace(),
         odds=SimpleNamespace(),
     )
-    client = TestClient(
-        create_app(AppSettings(_env_file=None, resource_root=tmp_path), dependencies)
-    )
+    client = TestClient(create_app(make_settings(resource_root=tmp_path), dependencies))
     control = {"X-Worker-Token": "test-token"}
     lease = client.post("/_worker/acquire", headers=control).json()["leaseId"]
     assert client.post(path, json={}).status_code == 409
@@ -371,9 +366,7 @@ def test_worker_simulation_header_body_cors_and_unprotected_routes(
             cancel=lambda _: False,
         ),
     )
-    client = TestClient(
-        create_app(AppSettings(_env_file=None, resource_root=tmp_path), dependencies)
-    )
+    client = TestClient(create_app(make_settings(resource_root=tmp_path), dependencies))
     control = {"X-Worker-Token": "test-token"}
     lease = client.post("/_worker/acquire", headers=control).json()["leaseId"]
     origin = "http://localhost:3000"
@@ -425,7 +418,7 @@ def test_worker_polling_ignores_root_path(tmp_path: Path, monkeypatch) -> None:
         models=SimpleNamespace(),
         status=StatusService(),
     )
-    app = create_app(AppSettings(_env_file=None, resource_root=tmp_path), dependencies)
+    app = create_app(make_settings(resource_root=tmp_path), dependencies)
     lifecycle = next(
         item.kwargs["lifecycle"]
         for item in app.user_middleware

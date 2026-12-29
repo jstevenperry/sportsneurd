@@ -12,9 +12,64 @@ from sportsneurd.settings_store import (
     load_app_settings,
     resolve_setting,
     secret_source,
+    seed_default_settings,
     set_admin_setting,
     update_admin_setting,
 )
+
+
+def seeded_store(path: Path) -> SettingsStore:
+    store = SettingsStore(path)
+    seed_default_settings(store)
+    return store
+
+
+def test_seed_writes_missing_defaults_and_keeps_existing_values(
+    tmp_path: Path,
+) -> None:
+    store = SettingsStore(tmp_path / "settings.db")
+    store.put("SPORTSNEURD_SIMULATION_WORKERS", "8")
+
+    seed_default_settings(store)
+
+    assert store.get("SPORTSNEURD_SIMULATION_WORKERS") == "8"
+    assert store.get("SPORTSNEURD_PORT_START") == "8287"
+    assert store.get("BALLDONTLIE_REQUEST_INTERVAL_SECONDS") == "15.0"
+
+
+def test_startup_fails_naming_every_unresolvable_setting(tmp_path: Path) -> None:
+    store = SettingsStore(tmp_path / "settings.db")
+
+    with pytest.raises(SettingMissingError) as error:
+        load_app_settings(store, environ={})
+
+    assert "SPORTSNEURD_PORT_START" in str(error.value)
+    assert "BALLDONTLIE_REQUEST_INTERVAL_SECONDS" in str(error.value)
+
+
+def test_startup_requires_api_keys_when_asked(tmp_path: Path) -> None:
+    store = seeded_store(tmp_path / "settings.db")
+
+    assert load_app_settings(store, environ={}).simulation_workers == 4
+    with pytest.raises(SettingMissingError) as error:
+        load_app_settings(store, environ={}, require_secrets=True)
+
+    assert "SPORTSNEURD_THEODDSAPI_KEY" in str(error.value)
+    assert "BALLDONTLIE_API_TOKEN" in str(error.value)
+
+
+def test_balldontlie_interval_resolves_from_database_and_is_listed_on_admin(
+    tmp_path: Path,
+) -> None:
+    store = seeded_store(tmp_path / "settings.db")
+    store.put("BALLDONTLIE_REQUEST_INTERVAL_SECONDS", "4.5")
+
+    settings = load_app_settings(store, environ=SECRETS)
+    rows = {row["key"]: row for row in admin_setting_rows(store, environ=SECRETS)}
+
+    assert settings.balldontlie_request_interval_seconds == 4.5
+    assert rows["BALLDONTLIE_REQUEST_INTERVAL_SECONDS"]["source"] == "database"
+    assert rows["BALLDONTLIE_REQUEST_INTERVAL_SECONDS"]["value"] == "4.5"
 
 
 def test_default_settings_path_is_application_support(
@@ -61,25 +116,11 @@ def test_missing_setting_raises_error_naming_the_setting(tmp_path: Path) -> None
         resolve_setting("BALLDONTLIE_API_TOKEN", store, environ={})
 
 
-def test_default_used_when_environment_and_database_absent(tmp_path: Path) -> None:
+def test_missing_setting_has_no_code_default(tmp_path: Path) -> None:
     store = SettingsStore(tmp_path / "settings.db")
 
-    value = resolve_setting(
-        "SPORTSNEURD_SIMULATION_WORKERS", store, environ={}, default="4"
-    )
-
-    assert value == "4"
-
-
-def test_database_value_overrides_default(tmp_path: Path) -> None:
-    store = SettingsStore(tmp_path / "settings.db")
-    store.put("SPORTSNEURD_SIMULATION_WORKERS", "8")
-
-    value = resolve_setting(
-        "SPORTSNEURD_SIMULATION_WORKERS", store, environ={}, default="4"
-    )
-
-    assert value == "8"
+    with pytest.raises(SettingMissingError, match="SPORTSNEURD_SIMULATION_WORKERS"):
+        resolve_setting("SPORTSNEURD_SIMULATION_WORKERS", store, environ={})
 
 
 def test_admin_change_replaces_value_for_the_session(tmp_path: Path) -> None:
@@ -102,7 +143,7 @@ SECRETS = {
 
 
 def test_list_setting_is_comma_separated(tmp_path: Path) -> None:
-    store = SettingsStore(tmp_path / "settings.db")
+    store = seeded_store(tmp_path / "settings.db")
     store.put("SPORTSNEURD_CORS_ALLOWED_ORIGINS", "http://a.test, http://b.test")
 
     settings = load_app_settings(store, environ=SECRETS)
@@ -113,14 +154,14 @@ def test_list_setting_is_comma_separated(tmp_path: Path) -> None:
 def test_app_setting_precedence_is_environment_then_database_then_default(
     tmp_path: Path,
 ) -> None:
-    store = SettingsStore(tmp_path / "settings.db")
+    store = seeded_store(tmp_path / "settings.db")
     store.put("SPORTSNEURD_SIMULATION_WORKERS", "8")
 
     with_env = load_app_settings(
         store, environ={**SECRETS, "SPORTSNEURD_SIMULATION_WORKERS": "6"}
     )
     from_db = load_app_settings(store, environ=SECRETS)
-    empty_store = SettingsStore(tmp_path / "empty.db")
+    empty_store = seeded_store(tmp_path / "empty.db")
     from_default = load_app_settings(empty_store, environ=SECRETS)
 
     assert with_env.simulation_workers == 6
@@ -129,7 +170,7 @@ def test_app_setting_precedence_is_environment_then_database_then_default(
 
 
 def test_database_change_is_seen_on_next_load(tmp_path: Path) -> None:
-    store = SettingsStore(tmp_path / "settings.db")
+    store = seeded_store(tmp_path / "settings.db")
     store.put("SPORTSNEURD_SIMULATION_WORKERS", "4")
     assert load_app_settings(store, environ=SECRETS).simulation_workers == 4
 
@@ -139,25 +180,22 @@ def test_database_change_is_seen_on_next_load(tmp_path: Path) -> None:
 
 
 def test_invalid_value_error_names_the_environment_key(tmp_path: Path) -> None:
-    store = SettingsStore(tmp_path / "settings.db")
+    store = seeded_store(tmp_path / "settings.db")
     store.put("SPORTSNEURD_SIMULATION_WORKERS", "0")
 
     with pytest.raises(SettingInvalidError, match="SPORTSNEURD_SIMULATION_WORKERS"):
         load_app_settings(store, environ=SECRETS)
 
 
-def test_missing_api_keys_are_all_listed_at_startup(tmp_path: Path) -> None:
-    store = SettingsStore(tmp_path / "settings.db")
+def test_settings_load_without_api_keys(tmp_path: Path) -> None:
+    store = seeded_store(tmp_path / "settings.db")
 
-    with pytest.raises(SettingMissingError) as error:
-        load_app_settings(store, environ={})
-
-    assert "SPORTSNEURD_THEODDSAPI_KEY" in str(error.value)
-    assert "BALLDONTLIE_API_TOKEN" in str(error.value)
+    assert load_app_settings(store, environ={}).simulation_workers == 4
+    assert LiveSettings(store, environ={}).simulation_workers == 4
 
 
 def test_live_settings_reflect_database_change_on_next_read(tmp_path: Path) -> None:
-    store = SettingsStore(tmp_path / "settings.db")
+    store = seeded_store(tmp_path / "settings.db")
     live = LiveSettings(store, environ=SECRETS)
     store.put("SPORTSNEURD_SMOOTH_EVALUATION_DATA", "false")
     assert live.smooth_evaluation_data is False
@@ -179,7 +217,7 @@ def test_secret_source_reads_database_on_each_call(tmp_path: Path) -> None:
 
 
 def test_admin_rows_report_the_source_of_each_value(tmp_path: Path) -> None:
-    store = SettingsStore(tmp_path / "settings.db")
+    store = seeded_store(tmp_path / "settings.db")
     store.put("SPORTSNEURD_SIMULATION_WORKERS", "8")
     environ = {**SECRETS, "SPORTSNEURD_BIND_HOST": "0.0.0.0"}
 
@@ -189,7 +227,7 @@ def test_admin_rows_report_the_source_of_each_value(tmp_path: Path) -> None:
     assert rows["SPORTSNEURD_BIND_HOST"]["value"] == "0.0.0.0"
     assert rows["SPORTSNEURD_SIMULATION_WORKERS"]["source"] == "database"
     assert rows["SPORTSNEURD_SIMULATION_WORKERS"]["value"] == "8"
-    assert rows["SPORTSNEURD_PORT_START"]["source"] == "default"
+    assert rows["SPORTSNEURD_PORT_START"]["source"] == "database"
     assert rows["SPORTSNEURD_BIND_HOST"]["restartRequired"] is True
     assert rows["SPORTSNEURD_SIMULATION_WORKERS"]["restartRequired"] is False
     assert rows["BALLDONTLIE_API_TOKEN"]["value"] == "bdl-token"
@@ -205,7 +243,7 @@ def test_admin_rows_list_secrets_that_are_not_set(tmp_path: Path) -> None:
 
 
 def test_update_writes_valid_value_to_database(tmp_path: Path) -> None:
-    store = SettingsStore(tmp_path / "settings.db")
+    store = seeded_store(tmp_path / "settings.db")
     environ: dict[str, str] = dict(SECRETS)
 
     update_admin_setting(
@@ -222,7 +260,7 @@ def test_update_writes_valid_value_to_database(tmp_path: Path) -> None:
 
 
 def test_update_rejects_invalid_value_and_keeps_database(tmp_path: Path) -> None:
-    store = SettingsStore(tmp_path / "settings.db")
+    store = seeded_store(tmp_path / "settings.db")
     store.put("SPORTSNEURD_SIMULATION_WORKERS", "8")
 
     with pytest.raises(SettingInvalidError, match="SPORTSNEURD_SIMULATION_WORKERS"):
@@ -247,20 +285,20 @@ def test_run_logs_unresolvable_settings_at_error_and_exits(
 
     from sportsneurd import main
 
-    for key in ("SPORTSNEURD_THEODDSAPI_KEY", "BALLDONTLIE_API_TOKEN"):
-        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("SPORTSNEURD_SIMULATION_WORKERS", "0")
+    monkeypatch.setenv("SPORTSNEURD_THEODDSAPI_KEY", "odds-key")
+    monkeypatch.setenv("BALLDONTLIE_API_TOKEN", "bdl-token")
     monkeypatch.setenv("SPORTSNEURD_SETTINGS_DB", str(tmp_path / "settings.db"))
 
     with caplog.at_level(logging.ERROR), pytest.raises(SystemExit) as exit_info:
         main.run()
 
     assert exit_info.value.code == 1
-    assert "SPORTSNEURD_THEODDSAPI_KEY" in caplog.text
-    assert "BALLDONTLIE_API_TOKEN" in caplog.text
+    assert "SPORTSNEURD_SIMULATION_WORKERS" in caplog.text
 
 
 def test_env_list_accepts_json_and_comma_text(tmp_path: Path) -> None:
-    store = SettingsStore(tmp_path / "settings.db")
+    store = seeded_store(tmp_path / "settings.db")
     base = dict(SECRETS)
 
     json_env = {

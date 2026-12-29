@@ -3,15 +3,10 @@
 import threading
 
 import httpx
-import pytest
 
 from sportsneurd.adapters.balldontlie import (
-    REQUEST_INTERVAL_ENV_VAR,
-    REQUEST_INTERVAL_SECONDS,
     BalldontlieClient,
     RequestThrottle,
-    request_interval_for_sport,
-    request_interval_from_env,
 )
 
 
@@ -144,43 +139,6 @@ def test_client_requests_share_one_throttle() -> None:
         assert later - earlier >= 15.0
     first_client.close()
     second_client.close()
-
-
-def test_interval_defaults_when_env_var_unset() -> None:
-    assert request_interval_from_env({}) == REQUEST_INTERVAL_SECONDS
-
-
-def test_interval_defaults_when_env_var_blank() -> None:
-    assert (
-        request_interval_from_env({REQUEST_INTERVAL_ENV_VAR: "  "})
-        == REQUEST_INTERVAL_SECONDS
-    )
-
-
-def test_interval_read_from_env_var() -> None:
-    assert request_interval_from_env({REQUEST_INTERVAL_ENV_VAR: "4.5"}) == 4.5
-
-
-@pytest.mark.parametrize("raw", ["abc", "0", "-3"])
-def test_invalid_interval_rejected(raw: str) -> None:
-    with pytest.raises(ValueError, match=REQUEST_INTERVAL_ENV_VAR):
-        request_interval_from_env({REQUEST_INTERVAL_ENV_VAR: raw})
-
-
-@pytest.mark.parametrize("sport", ["NBA", "nfl"])
-def test_nba_and_nfl_interval_defaults_to_fifteen_seconds(sport: str) -> None:
-    assert request_interval_for_sport(sport, {}) == REQUEST_INTERVAL_SECONDS
-
-
-def test_ncaabb_interval_defaults_to_one_second() -> None:
-    assert request_interval_for_sport("NCAABB", {}) == 1.0
-
-
-def test_env_var_overrides_interval_for_every_sport() -> None:
-    environ = {REQUEST_INTERVAL_ENV_VAR: "4.5"}
-
-    assert request_interval_for_sport("NCAABB", environ) == 4.5
-    assert request_interval_for_sport("NBA", environ) == 4.5
 
 
 def test_client_interval_override_is_used_for_each_request() -> None:

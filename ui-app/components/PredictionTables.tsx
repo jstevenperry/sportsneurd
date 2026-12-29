@@ -2,20 +2,31 @@ import { useState } from "react";
 import { formatDuration } from "@/lib/format-duration";
 import {
   bookmakerPickedWrong,
+  betCellPayout,
+  betPayout,
+  betTotal,
+  betWagered,
+  formatDollars,
+  formatBetAmount,
   formatDataDate,
   formatOddsDateTime,
   formatPrice,
+  formatSpread,
+  h2hBet,
   isPotentialUpset,
   PREDICTION_TITLES,
   predict,
   recentPickTone,
   roadWinTooltip,
+  spreadBet,
   upsetTooltip,
   winnerLabel,
+  type BetCell,
   type Prediction,
   type PredictionSchedule,
   type ScheduleGame,
 } from "@/lib/predictions";
+
 
 interface PredictionTablesProps {
   schedule: PredictionSchedule;
@@ -39,8 +50,8 @@ function MatchupCell({ game, prediction }: { game: ScheduleGame; prediction: Pre
   const spreads = game.spreads;
   return (
     <>
-      {game.awayTeam} (<LinkedText text={formatPrice(h2h?.away)} href={h2h?.away_link} />,<LinkedText text={formatPrice(spreads?.away)} href={spreads?.away_link} />,{prediction.awayScore ?? "-"}) at{" "}
-      {game.homeTeam} (<LinkedText text={formatPrice(h2h?.home)} href={h2h?.home_link} />,<LinkedText text={formatPrice(spreads?.home)} href={spreads?.home_link} />,{prediction.homeScore ?? "-"})
+      {game.awayTeam} (<LinkedText text={formatPrice(h2h?.away)} href={h2h?.away_link} />,<LinkedText text={formatSpread(spreads?.away, spreads?.away_price)} href={spreads?.away_link} />,{prediction.awayScore ?? "-"}) at{" "}
+      {game.homeTeam} (<LinkedText text={formatPrice(h2h?.home)} href={h2h?.home_link} />,<LinkedText text={formatSpread(spreads?.home, spreads?.home_price)} href={spreads?.home_link} />,{prediction.homeScore ?? "-"})
     </>
   );
 }
@@ -52,6 +63,20 @@ function DateCell({ game }: { game: ScheduleGame }) {
     </td>
   );
 }
+
+// A "--" cell when no bet can be placed, a NO BET pill when a rule blocks it, otherwise the settled amount.
+function BetCellView({ cell }: { cell: BetCell }) {
+  if (cell.kind === "none") return <td>--</td>;
+  if (cell.kind === "blocked") {
+    return (
+      <td>
+        <span className="pill-label prediction-indicator no-bet-pill" title={cell.reasons.join(" ")}>NO BET</span>
+      </td>
+    );
+  }
+  return <td>{formatBetAmount(betCellPayout(cell))}</td>;
+}
+
 
 function NoDataSwitch({ hidden, onToggle, subject }: { hidden: boolean; onToggle: () => void; subject: string }) {
   return (
@@ -70,6 +95,18 @@ function NoDataSwitch({ hidden, onToggle, subject }: { hidden: boolean; onToggle
 
 export function PredictionTables({ schedule, scores, networksUsed = null, elapsedMillis = null }: PredictionTablesProps) {
   const [hideNoOdds, setHideNoOdds] = useState(false);
+  const recentBets = schedule.recent.map((game) => ({
+    game,
+    prediction: predict(game, scores),
+    tone: recentPickTone(game, scores),
+    h2h: h2hBet(game, scores),
+    spread: spreadBet(game, scores),
+  }));
+  const recentH2hTotal = betTotal(recentBets.map((bet) => bet.h2h));
+  const recentSpreadTotal = betTotal(recentBets.map((bet) => bet.spread));
+  const recentBetCells = [...recentBets.map((bet) => bet.h2h), ...recentBets.map((bet) => bet.spread)];
+  const recentWagered = betWagered(recentBetCells);
+  const recentPayout = betPayout(recentBetCells);
   const upcomingRows = schedule.upcoming
     .map((game) => ({ game, prediction: predict(game, scores) }))
     .filter(({ game, prediction }) => prediction.winner !== null && (!hideNoOdds || game.h2h != null || game.spreads != null));
@@ -110,27 +147,31 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
         {schedule.recent.length === 0 ? (
           <p>No final games in the lookback window.</p>
         ) : (
+          <>
+            <p className="predictions-meta">
+              <span>{`Total wagered: ${formatDollars(recentWagered)}`}</span>
+              <span>{`Total payout: ${formatDollars(recentPayout)}`}</span>
+              <span>{`H2H total: ${formatBetAmount(recentH2hTotal)}`}</span>
+              <span>{`Spread total: ${formatBetAmount(recentSpreadTotal)}`}</span>
+            </p>
           <table className="prediction-table">
             <thead>
               <tr>
                 <th>Date</th>
                 <th>Matchup <span className="section-note">AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)</span></th>
                 <th>Final Score</th>
+                <th>H2H ($100)</th>
+                <th>Spread ($100)</th>
               </tr>
             </thead>
             <tbody>
-              {schedule.recent.map((game) => {
-                const prediction = predict(game, scores);
-                const tone = recentPickTone(game, scores);
+              {recentBets.map(({ game, prediction, tone, h2h, spread }) => {
                 const bookWrong = bookmakerPickedWrong(game);
                 return (
                   <tr key={game.id}>
                     <DateCell game={game} />
                     <td className={tone === "incorrect" ? "pick-incorrect" : undefined}>
                       <MatchupCell game={game} prediction={prediction} />
-                      {tone === "incorrect" && (
-                        <span className="pill-label prediction-indicator incorrect-indicator" title={PREDICTION_TITLES.incorrect}>INCORRECT</span>
-                      )}
                       {bookWrong && tone === "incorrect" && (
                         <span className="pill-label prediction-indicator incorrect-indicator" title={PREDICTION_TITLES.bookWrong}>BOOK WRONG</span>
                       )}
@@ -140,16 +181,17 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
                     </td>
                     <td>
                       {`${game.awayScore} - ${game.homeScore}`}
-                      {tone === "correct" && (
-                        <span className="pill-label prediction-indicator pick-correct" title={PREDICTION_TITLES.correct}>&#x2713;</span>
-                      )}
                     </td>
+                    <BetCellView cell={h2h} />
+                    <BetCellView cell={spread} />
                   </tr>
                 );
               })}
             </tbody>
           </table>
+          </>
         )}
+
       </details>
 
       <details open>
