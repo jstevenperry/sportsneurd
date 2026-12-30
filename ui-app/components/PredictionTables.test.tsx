@@ -189,10 +189,12 @@ describe("PredictionTables", () => {
     ];
     render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={new Map()} />);
 
-    const legend = screen.getByText("AWAY (H2H,SPREAD,CONFIDENCE) AT HOME (H2H,SPREAD,CONFIDENCE)");
-    expect(legend.closest("th")?.textContent).toContain("Matchup");
+    const legend = document.querySelector(".section-note");
+    expect(legend?.textContent).toBe("AWAY (H2H,SPREAD,NEURDQ) AT HOME (H2H,SPREAD,NEURDQ)");
+    expect(legend?.closest("th")?.textContent).toContain("Matchup");
     expect(screen.getByRole("columnheader", { name: "Predicted Winner" })).not.toBeNull();
-    expect(legend.classList.contains("section-note")).toBe(true);
+    expect(legend?.classList.contains("section-note")).toBe(true);
+    expect(screen.getAllByTitle("SportsNeurd network confidence score")).toHaveLength(2);
   });
 
   it("highlights incorrect matchups and shows result pills on recent games", () => {
@@ -294,7 +296,7 @@ describe("PredictionTables", () => {
     ];
     render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={teamScores(upcoming)} />);
 
-    expect(screen.getByText("AWAY (H2H,SPREAD,CONFIDENCE) AT HOME (H2H,SPREAD,CONFIDENCE)")).toBeTruthy();
+    expect(screen.getAllByTitle("SportsNeurd network confidence score")).toHaveLength(2);
     expect(screen.getByText(/Beta \(\+130,/)).toBeTruthy();
     expect(screen.getByText(/at Alpha \(-150,/)).toBeTruthy();
   });

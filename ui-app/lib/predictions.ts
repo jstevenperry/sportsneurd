@@ -74,7 +74,10 @@ export function roadWinTooltip(game: ScheduleGame): string {
   return `The ${game.awayTeam} should win this one on the road`;
 }
 
-// Matchup text with each team's moneyline, spread, and CONFIDENCE score.
+export const NEURDQ_TOOLTIP = "SportsNeurd network confidence score";
+const NEURDQ_DEFINITION = "NEURDQ is the Neurd Quotient, the SportsNeurd network confidence score.";
+
+// Matchup text with each team's moneyline, spread, and NEURDQ score.
 export function matchupWithH2h(game: ScheduleGame, prediction: Prediction): string {
   const away = formatPrice(game.h2h?.away);
   const home = formatPrice(game.h2h?.home);
@@ -183,7 +186,7 @@ const MAX_SPREAD_LINE: Partial<Record<string, number>> = {
   mlb: 2.5,
   cfb: 12.5,
 };
-// Bets are blocked when the CONFIDENCE total of the teams with scores is below this.
+// Bets are blocked when the NEURDQ total of the teams with scores is below this.
 const MIN_CONFIDENCE = 1000;
 
 // NO BET reason for a sport's spread limit; empty when the sport has no limit.
@@ -192,7 +195,7 @@ export function spreadRule(sport: string, line: number): string {
   return limit === undefined ? "" : `No bet: spread ${Math.abs(line)} is over the ${sport.toUpperCase()} limit of ${limit}.`;
 }
 
-export type UnavailableLabel = "NO ODDS" | "NO SCORE" | "NO PROFIT" | "NO FINAL SCORE";
+export type UnavailableLabel = "NO ODDS" | "NO SCORE" | "NO FINAL SCORE";
 
 export type BetCell =
   | { kind: "unavailable"; label: UnavailableLabel; tooltip: string }
@@ -204,18 +207,7 @@ function unavailable(label: UnavailableLabel, tooltip: string): BetCell {
 }
 
 function noScoreTooltip(game: ScheduleGame): string {
-  return `No CONFIDENCE score for ${game.homeTeam} or ${game.awayTeam}.`;
-}
-
-// A bet is not placed when a win would profit no more than the market's vig on a $100 stake.
-function profitVsVig(profit: number, overround: number | null, market: string): BetCell | null {
-  const vig = roundDollars((overround ?? 0) * BET_STAKE);
-  const won = roundDollars(profit);
-  if (won > vig) return null;
-  return unavailable(
-    "NO PROFIT",
-    `No bet: a win profits ${formatDollars(won)}, which does not exceed the ${formatDollars(vig)} ${market} vig.`,
-  );
+  return `No NEURDQ score for ${game.homeTeam} or ${game.awayTeam}. ${NEURDQ_DEFINITION}`;
 }
 
 function roundDollars(value: number): number {
@@ -227,7 +219,7 @@ function profitFor(price: number): number {
   return price > 0 ? (BET_STAKE * price) / 100 : (BET_STAKE * 100) / -price;
 }
 
-// Returns the rule text when the CONFIDENCE total is below the minimum; a team missing a score counts as no score.
+// Returns the rule text when the NEURDQ total is below the minimum; a team missing a score counts as no score.
 function confidenceReasons(game: ScheduleGame, scores: ReadonlyMap<string, string>): string[] {
   const home = scores.get(game.homeTeam);
   const away = scores.get(game.awayTeam);
@@ -236,9 +228,9 @@ function confidenceReasons(game: ScheduleGame, scores: ReadonlyMap<string, strin
   if (total >= MIN_CONFIDENCE) return [];
   if (home === undefined || away === undefined) {
     const missing = home === undefined ? game.homeTeam : game.awayTeam;
-    return [`No bet: CONFIDENCE ${total.toFixed(1)} is below 1000. ${missing} has no CONFIDENCE score.`];
+    return [`No bet: NEURDQ ${total.toFixed(1)} is below 1000. ${NEURDQ_DEFINITION} ${missing} has no NEURDQ score.`];
   }
-  return [`No bet: combined CONFIDENCE ${total.toFixed(1)} is below 1000.`];
+  return [`No bet: combined NEURDQ ${total.toFixed(1)} is below 1000. ${NEURDQ_DEFINITION}`];
 }
 
 // A recent game the bookmaker picked wrong and SportsNeurd picked right; these bets are always placed.
@@ -254,8 +246,6 @@ export function h2hBet(game: ScheduleGame, scores: ReadonlyMap<string, string>):
   const { winner } = predict(game, scores);
   if (winner === null) return unavailable("NO SCORE", noScoreTooltip(game));
   const price = winner === game.homeTeam ? game.h2h.home : game.h2h.away;
-  const noProfit = profitVsVig(profitFor(price), h2hOverround(game), "H2H");
-  if (noProfit) return noProfit;
   const actual = actualWinner(game);
   if (actual === null) return unavailable("NO FINAL SCORE", "No final score for this game.");
   return { kind: "settled", amount: winner === actual ? roundDollars(profitFor(price)) : -BET_STAKE };
@@ -277,8 +267,6 @@ export function spreadBet(game: ScheduleGame, scores: ReadonlyMap<string, string
   if (winner === null) return unavailable("NO SCORE", noScoreTooltip(game));
   const price = winner === game.homeTeam ? spreads.home_price : spreads.away_price;
   if (price === undefined) return unavailable("NO ODDS", "No spread odds for this game.");
-  const noProfit = profitVsVig(profitFor(price), spreadOverround(game), "spread");
-  if (noProfit) return noProfit;
   if (game.homeScore === null || game.awayScore === null) {
     return unavailable("NO FINAL SCORE", "No final score for this game.");
   }
@@ -324,25 +312,6 @@ export function betPayout(cells: BetCell[]): number {
 
 export function formatDollars(amount: number): string {
   return `$${amount.toFixed(4)}`;
-}
-
-// Implied probability of an American price, including the bookmaker's margin.
-export function impliedProbability(price: number): number {
-  return price > 0 ? 100 / (price + 100) : Math.abs(price) / (Math.abs(price) + 100);
-}
-
-// Overround of a two-sided market: the implied probabilities added together, minus 1. Null when a price is missing.
-function overround(first: number | undefined, second: number | undefined): number | null {
-  if (first === undefined || second === undefined) return null;
-  return impliedProbability(first) + impliedProbability(second) - 1;
-}
-
-export function h2hOverround(game: ScheduleGame): number | null {
-  return game.h2h ? overround(game.h2h.home, game.h2h.away) : null;
-}
-
-export function spreadOverround(game: ScheduleGame): number | null {
-  return game.spreads ? overround(game.spreads.home_price, game.spreads.away_price) : null;
 }
 
 // NET: TOTAL PAYOUT minus TOTAL WAGERED. Positive means the bettor is up; negative means down.
@@ -513,7 +482,7 @@ const LINK_STYLE = "color:#1d4ed8;font-weight:bold;text-decoration:underline";
 const HEADER_STYLE = "background-color:#6b7280;color:#fff";
 
 // Matches the view's section-note text next to the Matchup header.
-const matchupHeaderHtml = `Matchup <span style="font-size:0.65rem;font-weight:normal;text-transform:none;white-space:nowrap">AWAY (H2H,SPREAD,CONFIDENCE) AT HOME (H2H,SPREAD,CONFIDENCE)</span>`;
+const matchupHeaderHtml = `Matchup <span style="font-size:0.65rem;font-weight:normal;text-transform:none;white-space:nowrap">AWAY (H2H,SPREAD,<span title="${NEURDQ_TOOLTIP}">NEURDQ</span>) AT HOME (H2H,SPREAD,<span title="${NEURDQ_TOOLTIP}">NEURDQ</span>)</span>`;
 
 // A tooltip-labeled NO ODDS, NO SCORE, or NO FINAL SCORE cell, a NO BET pill when a rule blocks it, otherwise the settled amount.
 function betCellContent(cell: BetCell, style: string): Cell {

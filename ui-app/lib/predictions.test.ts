@@ -7,10 +7,7 @@ import {
   betWagered,
   formatBetAmount,
   formatOddsDateTime,
-  h2hOverround,
-  impliedProbability,
   netPayout,
-  spreadOverround,
   actualWinner,
   buildResultsHtml,
   h2hBet,
@@ -372,7 +369,8 @@ describe("buildResultsHtml", () => {
   it("labels the matchup header with the H2H and network score format", () => {
     const html = buildResultsHtml({ sport: "NBA", schedule, scores });
 
-    expect(html).toContain("AWAY (H2H,SPREAD,CONFIDENCE) AT HOME (H2H,SPREAD,CONFIDENCE)");
+    expect(html).toContain("AWAY (H2H,SPREAD,<span");
+    expect(html).toContain('title="SportsNeurd network confidence score">NEURDQ</span>) AT HOME');
   });
 
   it("exports linked spreads in recent and upcoming matchups", () => {
@@ -680,18 +678,21 @@ describe("hypothetical $1 bets", () => {
     });
   });
 
-  it("shows NO SCORE when neither team has a CONFIDENCE score", () => {
+  it("shows NO SCORE when neither team has a NEURDQ score", () => {
     const g = game({ h2h: { home: -150, away: 130 }, spreads: { home: -3.5, away: 3.5, home_price: -110, away_price: -110 } });
-    const tooltip = "No CONFIDENCE score for Boston Celtics or Miami Heat.";
+    const tooltip =
+      "No NEURDQ score for Boston Celtics or Miami Heat. NEURDQ is the Neurd Quotient, the SportsNeurd network confidence score.";
     expect(h2hBet(g, new Map())).toEqual({ kind: "unavailable", label: "NO SCORE", tooltip });
     expect(spreadBet(g, new Map(), "nba")).toEqual({ kind: "unavailable", label: "NO SCORE", tooltip });
   });
 
-  it("applies the 1000 rule to the only CONFIDENCE score and bets that team", () => {
+  it("applies the 1000 rule to the only NEURDQ score and bets that team", () => {
     const g = game({ h2h: { home: -150, away: 130 }, homeScore: 110, awayScore: 100 });
     expect(h2hBet(g, new Map([["Boston Celtics", "600.0000"]]))).toEqual({
       kind: "blocked",
-      reasons: ["No bet: CONFIDENCE 600.0 is below 1000. Miami Heat has no CONFIDENCE score."],
+      reasons: [
+        "No bet: NEURDQ 600.0 is below 1000. NEURDQ is the Neurd Quotient, the SportsNeurd network confidence score. Miami Heat has no NEURDQ score.",
+      ],
     });
     expect(h2hBet(g, new Map([["Boston Celtics", "1000.0000"]]))).toEqual({ kind: "settled", amount: 0.6667 });
   });
@@ -716,7 +717,8 @@ describe("hypothetical $1 bets", () => {
       homeScore: 110,
       awayScore: 100,
     });
-    const reason = "No bet: combined CONFIDENCE 980.0 is below 1000.";
+    const reason =
+      "No bet: combined NEURDQ 980.0 is below 1000. NEURDQ is the Neurd Quotient, the SportsNeurd network confidence score.";
     expect(h2hBet(g, scores)).toEqual({ kind: "blocked", reasons: [reason] });
     expect(spreadBet(g, scores, "nba")).toEqual({ kind: "blocked", reasons: [reason] });
   });
@@ -734,7 +736,10 @@ describe("hypothetical $1 bets", () => {
     });
     expect(spreadBet(g, scores, "nba")).toEqual({
       kind: "blocked",
-      reasons: ["No bet: combined CONFIDENCE 980.0 is below 1000.", spreadRule("nba", 10.5)],
+      reasons: [
+        "No bet: combined NEURDQ 980.0 is below 1000. NEURDQ is the Neurd Quotient, the SportsNeurd network confidence score.",
+        spreadRule("nba", 10.5),
+      ],
     });
   });
 
@@ -765,24 +770,22 @@ describe("hypothetical $1 bets", () => {
     });
     expect(h2hBet(notAlert, lowScores)).toEqual({
       kind: "blocked",
-      reasons: ["No bet: combined CONFIDENCE 150.0 is below 1000."],
+      reasons: [
+        "No bet: combined NEURDQ 150.0 is below 1000. NEURDQ is the Neurd Quotient, the SportsNeurd network confidence score.",
+      ],
     });
   });
 
-  it("shows NO PROFIT when a win on the H2H bet profits no more than the H2H vig", () => {
+  it("places the H2H bet when the win profit is below the old vig threshold", () => {
     const seattle = new Map([
       ["Boston Celtics", "17549.7839"],
       ["Miami Heat", "1790.2577"],
     ]);
     const g = game({ h2h: { home: -2900, away: 1040 }, homeScore: 20, awayScore: 13 });
-    expect(h2hBet(g, seattle)).toEqual({
-      kind: "unavailable",
-      label: "NO PROFIT",
-      tooltip: "No bet: a win profits $0.0345, which does not exceed the $0.0544 H2H vig.",
-    });
+    expect(h2hBet(g, seattle)).toEqual({ kind: "settled", amount: 0.0345 });
   });
 
-  it("shows NO PROFIT on the spread when a win profits no more than the spread vig", () => {
+  it("places the spread bet when the win profit is below the old vig threshold", () => {
     const seattle = new Map([
       ["Boston Celtics", "17549.7839"],
       ["Miami Heat", "1790.2577"],
@@ -792,11 +795,7 @@ describe("hypothetical $1 bets", () => {
       homeScore: 20,
       awayScore: 13,
     });
-    expect(spreadBet(g, seattle, "nfl")).toEqual({
-      kind: "unavailable",
-      label: "NO PROFIT",
-      tooltip: "No bet: a win profits $0.0345, which does not exceed the $0.0544 spread vig.",
-    });
+    expect(spreadBet(g, seattle, "nfl")).toEqual({ kind: "settled", amount: -1 });
   });
 
   it("totals only the settled bets", () => {
@@ -844,28 +843,7 @@ describe("hypothetical $1 bets", () => {
   });
 });
 
-describe("vig", () => {
-  it("converts American prices to implied probabilities", () => {
-    expect(impliedProbability(100)).toBeCloseTo(0.5, 10);
-    expect(impliedProbability(-150)).toBeCloseTo(0.6, 10);
-    expect(impliedProbability(138)).toBeCloseTo(100 / 238, 10);
-  });
-
-  it("measures the overround of a two-sided market", () => {
-    const g = game({
-      h2h: { home: -150, away: 130 },
-      spreads: { home: -3.5, away: 3.5, home_price: -110, away_price: -110 },
-    });
-    expect(h2hOverround(g)).toBeCloseTo(0.034783, 5);
-    expect(spreadOverround(g)).toBeCloseTo(0.047619, 5);
-  });
-
-  it("has no overround when a market or one of its prices is missing", () => {
-    const g = game({ spreads: { home: -3.5, away: 3.5 } });
-    expect(h2hOverround(g)).toBeNull();
-    expect(spreadOverround(g)).toBeNull();
-  });
-
+describe("net", () => {
   it("shows NET as total payout minus total wagered", () => {
     expect(netPayout(719.92, 400)).toBe(319.92);
     expect(netPayout(300, 400)).toBe(-100);
