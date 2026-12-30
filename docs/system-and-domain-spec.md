@@ -916,7 +916,7 @@ settings are:
 | `batch_queue_capacity` / `max_batch_iterations` | 10 / 10,000 |
 | `tournament_distance_factor` | 0 |
 | `smooth_training_data` / `smooth_evaluation_data` | false / true |
-| `odds_schedule_sports` / `download_schedule_sports` | `["NBA", "NFL", "NCAABB"]` / `["NBA", "NFL"]` |
+| `odds_schedule_sports` / `download_schedule_sports` | `["NBA", "NFL", "NCAABB"]` / `["NBA", "NFL", "NCAABB"]` |
 | `process_manager` | false |
 | `worker_idle_minutes` / `worker_lease_seconds` | 5 / 900 |
 | training/access log levels | `INFO` / `INFO` |

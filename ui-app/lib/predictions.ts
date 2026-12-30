@@ -6,6 +6,8 @@ export const PREDICTION_TITLES = {
   incorrect: "SportsNeurd has spawned an agent to re-examine its purpose in life 😭",
   bookWrong: "Bookmaker was also wrong on this pick",
   upset: "SportsNeurd will try not to rub this in any bookmaker's face",
+  payout: "TOTAL PAYOUT: total returned on settled bets (stake plus winnings on wins, stake back on pushes).",
+  net: "NET: TOTAL PAYOUT minus TOTAL WAGERED. Positive means the bettor is up; negative means the bettor is down.",
 } as const;
 
 export interface ScheduleGame {
@@ -65,14 +67,14 @@ export function upsetTooltip(game: ScheduleGame, prediction: Prediction): string
   const opponent = awayWins ? game.homeTeam : game.awayTeam;
   const winnerOdds = formatPrice(awayWins ? game.h2h?.away : game.h2h?.home);
   const opponentOdds = formatPrice(awayWins ? game.h2h?.home : game.h2h?.away);
-  return `Possible upset: SportsNeurd picks ${winner} (${winnerOdds}) to beat ${opponent} (${opponentOdds}). Positive odds show profit on a $100 bet; negative odds show the amount needed to win $100 profit.`;
+  return `Possible upset: SportsNeurd picks ${winner} (${winnerOdds}) to beat ${opponent} (${opponentOdds}). Positive odds show profit on a $1 bet; negative odds show the amount needed to win $1 profit.`;
 }
 
 export function roadWinTooltip(game: ScheduleGame): string {
   return `The ${game.awayTeam} should win this one on the road`;
 }
 
-// Matchup text with each team's moneyline, spread, and network score.
+// Matchup text with each team's moneyline, spread, and CONFIDENCE score.
 export function matchupWithH2h(game: ScheduleGame, prediction: Prediction): string {
   const away = formatPrice(game.h2h?.away);
   const home = formatPrice(game.h2h?.home);
@@ -131,9 +133,9 @@ function scoreKey(score: string): number {
 export function predict(game: ScheduleGame, scores: ReadonlyMap<string, string>): Prediction {
   const homeScore = scores.get(game.homeTeam) ?? null;
   const awayScore = scores.get(game.awayTeam) ?? null;
-  if (homeScore === null || awayScore === null) {
-    return { homeScore, awayScore, winner: null };
-  }
+  if (homeScore === null && awayScore === null) return { homeScore, awayScore, winner: null };
+  if (homeScore === null) return { homeScore, awayScore, winner: game.awayTeam };
+  if (awayScore === null) return { homeScore, awayScore, winner: game.homeTeam };
   const home = scoreKey(homeScore);
   const away = scoreKey(awayScore);
   let winner: string;
@@ -172,21 +174,52 @@ export function recentResult(game: ScheduleGame, scores: ReadonlyMap<string, str
   };
 }
 
-export const BET_STAKE = 100;
-// Spread bets are skipped when the predicted winner's line is wider than this many points.
-const MAX_SPREAD_LINE = 10;
+export const BET_STAKE = 1;
+// Spread bets are skipped when the predicted winner's line is wider than this many points, by sport key.
+const MAX_SPREAD_LINE: Partial<Record<string, number>> = {
+  nfl: 12.5,
+  nba: 8.5,
+  ncaabb: 8.5,
+  mlb: 2.5,
+  cfb: 12.5,
+};
+// Bets are blocked when the CONFIDENCE total of the teams with scores is below this.
+const MIN_CONFIDENCE = 1000;
 
-export const BET_RULES = {
-  spread: "No bet: the spread must be 10 points or less.",
-} as const;
+// NO BET reason for a sport's spread limit; empty when the sport has no limit.
+export function spreadRule(sport: string, line: number): string {
+  const limit = MAX_SPREAD_LINE[sport.toLowerCase()];
+  return limit === undefined ? "" : `No bet: spread ${Math.abs(line)} is over the ${sport.toUpperCase()} limit of ${limit}.`;
+}
+
+export type UnavailableLabel = "NO ODDS" | "NO SCORE" | "NO PROFIT" | "NO FINAL SCORE";
 
 export type BetCell =
-  | { kind: "none" }
+  | { kind: "unavailable"; label: UnavailableLabel; tooltip: string }
   | { kind: "blocked"; reasons: string[] }
   | { kind: "settled"; amount: number };
 
-function roundCents(value: number): number {
-  return Math.round(value * 100) / 100;
+function unavailable(label: UnavailableLabel, tooltip: string): BetCell {
+  return { kind: "unavailable", label, tooltip };
+}
+
+function noScoreTooltip(game: ScheduleGame): string {
+  return `No CONFIDENCE score for ${game.homeTeam} or ${game.awayTeam}.`;
+}
+
+// A bet is not placed when a win would profit no more than the market's vig on a $100 stake.
+function profitVsVig(profit: number, overround: number | null, market: string): BetCell | null {
+  const vig = roundDollars((overround ?? 0) * BET_STAKE);
+  const won = roundDollars(profit);
+  if (won > vig) return null;
+  return unavailable(
+    "NO PROFIT",
+    `No bet: a win profits ${formatDollars(won)}, which does not exceed the ${formatDollars(vig)} ${market} vig.`,
+  );
+}
+
+function roundDollars(value: number): number {
+  return Math.round(value * 10000) / 10000;
 }
 
 // Profit on a $100 stake at an American price.
@@ -194,57 +227,93 @@ function profitFor(price: number): number {
   return price > 0 ? (BET_STAKE * price) / 100 : (BET_STAKE * 100) / -price;
 }
 
+// Returns the rule text when the CONFIDENCE total is below the minimum; a team missing a score counts as no score.
+function confidenceReasons(game: ScheduleGame, scores: ReadonlyMap<string, string>): string[] {
+  const home = scores.get(game.homeTeam);
+  const away = scores.get(game.awayTeam);
+  if (home === undefined && away === undefined) return [];
+  const total = Number(home ?? 0) + Number(away ?? 0);
+  if (total >= MIN_CONFIDENCE) return [];
+  if (home === undefined || away === undefined) {
+    const missing = home === undefined ? game.homeTeam : game.awayTeam;
+    return [`No bet: CONFIDENCE ${total.toFixed(1)} is below 1000. ${missing} has no CONFIDENCE score.`];
+  }
+  return [`No bet: combined CONFIDENCE ${total.toFixed(1)} is below 1000.`];
+}
+
+// A recent game the bookmaker picked wrong and SportsNeurd picked right; these bets are always placed.
+function isNeurdAlert(game: ScheduleGame, scores: ReadonlyMap<string, string>): boolean {
+  return bookmakerPickedWrong(game) && recentPickTone(game, scores) === "correct";
+}
+
 // Hypothetical $100 bet on the SportsNeurd pick to win outright at the h2h price.
 export function h2hBet(game: ScheduleGame, scores: ReadonlyMap<string, string>): BetCell {
-  if (!game.h2h) return { kind: "none" };
+  const reasons = isNeurdAlert(game, scores) ? [] : confidenceReasons(game, scores);
+  if (reasons.length > 0) return { kind: "blocked", reasons };
+  if (!game.h2h) return unavailable("NO ODDS", "No H2H odds for this game.");
   const { winner } = predict(game, scores);
-  const actual = actualWinner(game);
-  if (winner === null || actual === null) return { kind: "none" };
+  if (winner === null) return unavailable("NO SCORE", noScoreTooltip(game));
   const price = winner === game.homeTeam ? game.h2h.home : game.h2h.away;
-  return { kind: "settled", amount: winner === actual ? roundCents(profitFor(price)) : -BET_STAKE };
+  const noProfit = profitVsVig(profitFor(price), h2hOverround(game), "H2H");
+  if (noProfit) return noProfit;
+  const actual = actualWinner(game);
+  if (actual === null) return unavailable("NO FINAL SCORE", "No final score for this game.");
+  return { kind: "settled", amount: winner === actual ? roundDollars(profitFor(price)) : -BET_STAKE };
 }
 
 // Hypothetical $100 bet on the SportsNeurd pick's side of the spread. A push returns zero.
-export function spreadBet(game: ScheduleGame, scores: ReadonlyMap<string, string>): BetCell {
+export function spreadBet(game: ScheduleGame, scores: ReadonlyMap<string, string>, sport: string): BetCell {
+  const alert = isNeurdAlert(game, scores);
+  const reasons = alert ? [] : confidenceReasons(game, scores);
   const spreads = game.spreads;
-  if (!spreads || game.homeScore === null || game.awayScore === null) return { kind: "none" };
   const { winner } = predict(game, scores);
-  if (winner === null) return { kind: "none" };
+  if (spreads && winner !== null && !alert) {
+    const line = winner === game.homeTeam ? spreads.home : spreads.away;
+    const limit = MAX_SPREAD_LINE[sport.toLowerCase()];
+    if (limit !== undefined && Math.abs(line) > limit) reasons.push(spreadRule(sport, line));
+  }
+  if (reasons.length > 0) return { kind: "blocked", reasons };
+  if (!spreads) return unavailable("NO ODDS", "No spread odds for this game.");
+  if (winner === null) return unavailable("NO SCORE", noScoreTooltip(game));
+  const price = winner === game.homeTeam ? spreads.home_price : spreads.away_price;
+  if (price === undefined) return unavailable("NO ODDS", "No spread odds for this game.");
+  const noProfit = profitVsVig(profitFor(price), spreadOverround(game), "spread");
+  if (noProfit) return noProfit;
+  if (game.homeScore === null || game.awayScore === null) {
+    return unavailable("NO FINAL SCORE", "No final score for this game.");
+  }
   const pickedHome = winner === game.homeTeam;
-  const price = pickedHome ? spreads.home_price : spreads.away_price;
-  if (price === undefined) return { kind: "none" };
   const line = pickedHome ? spreads.home : spreads.away;
-  if (Math.abs(line) > MAX_SPREAD_LINE) return { kind: "blocked", reasons: [BET_RULES.spread] };
   const margin = pickedHome
-    ? game.homeScore - game.awayScore + spreads.home
-    : game.awayScore - game.homeScore + spreads.away;
-  if (margin > 0) return { kind: "settled", amount: roundCents(profitFor(price)) };
+    ? game.homeScore - game.awayScore + line
+    : game.awayScore - game.homeScore + line;
+  if (margin > 0) return { kind: "settled", amount: roundDollars(profitFor(price)) };
   if (margin < 0) return { kind: "settled", amount: -BET_STAKE };
   return { kind: "settled", amount: 0 };
 }
 
 // Sums the settled bets in a lookback window; missing bets are not counted.
 export function betTotal(cells: BetCell[]): number {
-  return roundCents(
+  return roundDollars(
     cells.reduce((sum, cell) => (cell.kind === "settled" ? sum + cell.amount : sum), 0),
   );
 }
 
 // Dollars wagered: every settled bet risks the flat stake.
 export function betWagered(cells: BetCell[]): number {
-  return roundCents(cells.filter((cell) => cell.kind === "settled").length * BET_STAKE);
+  return roundDollars(cells.filter((cell) => cell.kind === "settled").length * BET_STAKE);
 }
 
 // Money in hand for one settled bet: stake plus profit on wins, stake back on pushes, negative stake on losses.
 export function betCellPayout(cell: Extract<BetCell, { kind: "settled" }>): number {
-  if (cell.amount > 0) return roundCents(BET_STAKE + cell.amount);
+  if (cell.amount > 0) return roundDollars(BET_STAKE + cell.amount);
   if (cell.amount === 0) return BET_STAKE;
   return cell.amount;
 }
 
 // Gross payout: a win returns stake plus profit, a push returns the stake, a loss returns nothing.
 export function betPayout(cells: BetCell[]): number {
-  return roundCents(
+  return roundDollars(
     cells.reduce((sum, cell) => {
       if (cell.kind !== "settled") return sum;
       if (cell.amount > 0) return sum + BET_STAKE + cell.amount;
@@ -254,11 +323,35 @@ export function betPayout(cells: BetCell[]): number {
 }
 
 export function formatDollars(amount: number): string {
-  return `$${amount.toFixed(2)}`;
+  return `$${amount.toFixed(4)}`;
+}
+
+// Implied probability of an American price, including the bookmaker's margin.
+export function impliedProbability(price: number): number {
+  return price > 0 ? 100 / (price + 100) : Math.abs(price) / (Math.abs(price) + 100);
+}
+
+// Overround of a two-sided market: the implied probabilities added together, minus 1. Null when a price is missing.
+function overround(first: number | undefined, second: number | undefined): number | null {
+  if (first === undefined || second === undefined) return null;
+  return impliedProbability(first) + impliedProbability(second) - 1;
+}
+
+export function h2hOverround(game: ScheduleGame): number | null {
+  return game.h2h ? overround(game.h2h.home, game.h2h.away) : null;
+}
+
+export function spreadOverround(game: ScheduleGame): number | null {
+  return game.spreads ? overround(game.spreads.home_price, game.spreads.away_price) : null;
+}
+
+// NET: TOTAL PAYOUT minus TOTAL WAGERED. Positive means the bettor is up; negative means down.
+export function netPayout(payout: number, wagered: number): number {
+  return roundDollars(payout - wagered);
 }
 
 export function formatBetAmount(amount: number): string {
-  const magnitude = Math.abs(amount).toFixed(2);
+  const magnitude = Math.abs(amount).toFixed(4);
   if (amount > 0) return `+$${magnitude}`;
   if (amount < 0) return `-$${magnitude}`;
   return `$${magnitude}`;
@@ -291,6 +384,14 @@ export interface ResultsReport {
   schedule: PredictionSchedule;
   scores: ReadonlyMap<string, string>;
   generatedAt?: Date;
+  // When true, games without H2H or spread odds are left out of that section.
+  hideRecentNoOdds?: boolean;
+  hideUpcomingNoOdds?: boolean;
+}
+
+// A game has odds when its H2H or spread market is available.
+export function hasOdds(game: ScheduleGame): boolean {
+  return game.h2h != null || game.spreads != null;
 }
 
 // Builds the downloadable file name with a local timestamp so repeat downloads do not overwrite.
@@ -303,10 +404,21 @@ export function predictionsFileName(sport: string, tournamentYear: unknown, now:
 }
 
 // Builds post content as WordPress block markup for the block editor.
-export function buildResultsHtml({ sport, schedule, scores, generatedAt = new Date() }: ResultsReport): string {
-  const recent = schedule.recent.map((game) => ({ game, result: recentResult(game, scores) }));
+export function buildResultsHtml({
+  sport,
+  schedule,
+  scores,
+  generatedAt = new Date(),
+  hideRecentNoOdds = false,
+  hideUpcomingNoOdds = false,
+}: ResultsReport): string {
+  const recent = schedule.recent
+    .filter((game) => !hideRecentNoOdds || hasOdds(game))
+    .map((game) => ({ game, result: recentResult(game, scores) }));
   const h2hBets = recent.map(({ game }) => h2hBet(game, scores));
-  const spreadBets = recent.map(({ game }) => spreadBet(game, scores));
+  const spreadBets = recent.map(({ game }) => spreadBet(game, scores, sport));
+  const gross = betPayout([...h2hBets, ...spreadBets]);
+  const wagered = betWagered([...h2hBets, ...spreadBets]);
   const valid = recent.filter(({ result }) => result.label === "Correct" || result.label === "Incorrect");
   const correct = valid.filter(({ result }) => result.label === "Correct").length;
   const generated = generatedAt.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
@@ -327,35 +439,44 @@ export function buildResultsHtml({ sport, schedule, scores, generatedAt = new Da
     block(
       "paragraph",
       "",
-      `<p>Total wagered: ${formatDollars(betWagered([...h2hBets, ...spreadBets]))}. Total payout: ${formatDollars(betPayout([...h2hBets, ...spreadBets]))}. H2H total: ${formatBetAmount(betTotal(h2hBets))}. Spread total: ${formatBetAmount(betTotal(spreadBets))}.</p>`,
+      `<p>Total wagered: ${formatDollars(wagered)}. TOTAL PAYOUT: ${formatDollars(gross)}. NET: ${formatDollars(netPayout(gross, wagered))}.</p>`,
     ),
     table(
-      [[{ text: "Date" }, { text: "Matchup", html: matchupHeaderHtml }, { text: "Final Score" }, { text: "H2H ($100)" }, { text: "Spread ($100)" }]],
+      [[{ text: "Date" }, { text: "Matchup", html: matchupHeaderHtml }, { text: "Final Score" }, { text: "H2H ($1)" }, { text: "Spread ($1)" }]],
       recent.map(({ game }) => {
-        const pickTone = recentPickTone(game, scores);
-        const rowStyle = pickTone === "incorrect" ? TONE_STYLES.incorrect : "";
-        const prediction = predict(game, scores);
-        const bookWrong = bookmakerPickedWrong(game);
-        const flags = [
-          bookWrong && pickTone === "incorrect" ? pill("BOOK WRONG", INCORRECT_PILL_STYLE, PREDICTION_TITLES.bookWrong) : "",
-          bookWrong && pickTone === "correct" ? pill("NEURD ALERT", TONE_STYLES.correct, PREDICTION_TITLES.upset) : "",
-        ].join("");
-        const finalScore = `${game.awayScore} - ${game.homeScore}`;
-        return [
-          { text: game.date, style: rowStyle, html: linkHtml(game.date, game.h2h?.event_link) },
-          { text: matchupWithH2h(game, prediction), style: rowStyle, html: matchupHtml(game, prediction) + flags },
-          { text: finalScore, style: TONE_STYLES[pickTone], html: escapeHtml(finalScore) },
-          betCellContent(h2hBet(game, scores), rowStyle),
-          betCellContent(spreadBet(game, scores), rowStyle),
-        ];
-      }),
+          const pickTone = recentPickTone(game, scores);
+          const rowStyle = pickTone === "incorrect" ? TONE_STYLES.incorrect : "";
+          const prediction = predict(game, scores);
+          const bookWrong = bookmakerPickedWrong(game);
+          const flags = [
+            bookWrong && pickTone === "incorrect" ? pill("BOOK WRONG", INCORRECT_PILL_STYLE, PREDICTION_TITLES.bookWrong) : "",
+            bookWrong && pickTone === "correct" ? pill("NEURD ALERT", TONE_STYLES.correct, PREDICTION_TITLES.upset) : "",
+          ].join("");
+          const finalScore = `${game.awayScore} - ${game.homeScore}`;
+          return [
+            { text: game.date, style: rowStyle, html: linkHtml(game.date, game.h2h?.event_link) },
+            { text: matchupWithH2h(game, prediction), style: rowStyle, html: matchupHtml(game, prediction) + flags },
+            { text: finalScore, style: TONE_STYLES[pickTone], html: escapeHtml(finalScore) },
+            betCellContent(h2hBet(game, scores), rowStyle),
+            betCellContent(spreadBet(game, scores, sport), rowStyle),
+          ];
+        }),
+      [
+        [
+          { text: "" },
+          { text: "" },
+          { text: "" },
+          { text: formatBetAmount(betTotal(h2hBets)), style: "font-weight:bold" },
+          { text: formatBetAmount(betTotal(spreadBets)), style: "font-weight:bold" },
+        ],
+      ],
     ),
     block("heading", ' {"level":3}', '<h3 class="wp-block-heading">Upcoming Predictions</h3>'),
     table(
       [
         [{ text: "Date" }, { text: "Matchup", html: matchupHeaderHtml }, { text: "Predicted Winner" }],
       ],
-      schedule.upcoming.map((game) => {
+      schedule.upcoming.filter((game) => !hideUpcomingNoOdds || hasOdds(game)).map((game) => {
         const prediction = predict(game, scores);
         const isUpset = isPotentialUpset(game, prediction);
         const upset = isUpset ? TONE_STYLES.correct : "";
@@ -392,13 +513,15 @@ const LINK_STYLE = "color:#1d4ed8;font-weight:bold;text-decoration:underline";
 const HEADER_STYLE = "background-color:#6b7280;color:#fff";
 
 // Matches the view's section-note text next to the Matchup header.
-const matchupHeaderHtml = `Matchup <span style="font-size:0.65rem;font-weight:normal;text-transform:none;white-space:nowrap">AWAY (H2H,SPREAD,NETWORK SCORE) AT HOME (H2H,SPREAD,NETWORK SCORE)</span>`;
+const matchupHeaderHtml = `Matchup <span style="font-size:0.65rem;font-weight:normal;text-transform:none;white-space:nowrap">AWAY (H2H,SPREAD,CONFIDENCE) AT HOME (H2H,SPREAD,CONFIDENCE)</span>`;
 
-// A "--" cell when no bet can be placed, a NO BET pill when a rule blocks it, otherwise the settled amount.
+// A tooltip-labeled NO ODDS, NO SCORE, or NO FINAL SCORE cell, a NO BET pill when a rule blocks it, otherwise the settled amount.
 function betCellContent(cell: BetCell, style: string): Cell {
-  if (cell.kind === "none") return { text: "--", style };
+  if (cell.kind === "unavailable") {
+    return { text: cell.label, style, html: pill(cell.label, NO_BET_PILL_STYLE, cell.tooltip) };
+  }
   if (cell.kind === "blocked") {
-    return { text: "", style, html: pill("NO BET", NO_BET_PILL_STYLE, cell.reasons.join(" ")) };
+    return { text: "", style, html: pill("NO BET", NO_BET_PILL_STYLE, cell.reasons.join("\n")) };
   }
   return { text: formatBetAmount(betCellPayout(cell)), style };
 }
@@ -437,13 +560,15 @@ function cellHtml(tag: "th" | "td", cell: Cell): string {
   return `<${tag} style="${cssStyle}">${inner}</${tag}>`;
 }
 
-function table(headerRows: Cell[][], rows: Cell[][]): string {
+function table(headerRows: Cell[][], rows: Cell[][], footRows: Cell[][] = []): string {
   const head = headerRows.map((row) => `<tr>${row.map((cell) => cellHtml("th", cell)).join("")}</tr>`).join("");
   const body = rows.map((row) => `<tr>${row.map((cell) => cellHtml("td", cell)).join("")}</tr>`).join("");
+  const foot = footRows.map((row) => `<tr>${row.map((cell) => cellHtml("td", cell)).join("")}</tr>`).join("");
+  const tfoot = foot ? `<tfoot>${foot}</tfoot>` : "";
   return block(
     "table",
     "",
-    `<figure class="wp-block-table"><table style="border-collapse:collapse"><thead>${head}</thead><tbody>${body}</tbody></table></figure>`,
+    `<figure class="wp-block-table"><table style="border-collapse:collapse"><thead>${head}</thead><tbody>${body}</tbody>${tfoot}</table></figure>`,
   );
 }
 
