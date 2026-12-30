@@ -72,6 +72,33 @@ def test_balldontlie_interval_resolves_from_database_and_is_listed_on_admin(
     assert rows["BALLDONTLIE_REQUEST_INTERVAL_SECONDS"]["value"] == "4.5"
 
 
+def test_ncaabb_interval_resolves_from_database_and_is_listed_on_admin(
+    tmp_path: Path,
+) -> None:
+    store = seeded_store(tmp_path / "settings.db")
+    store.put("BALLDONTLIE_NCAABB_REQUEST_INTERVAL_SECONDS", "2.0")
+
+    settings = load_app_settings(store, environ=SECRETS)
+    rows = {row["key"]: row for row in admin_setting_rows(store, environ=SECRETS)}
+
+    assert settings.balldontlie_ncaabb_request_interval_seconds == 2.0
+    assert rows["BALLDONTLIE_NCAABB_REQUEST_INTERVAL_SECONDS"]["source"] == "database"
+    assert (
+        rows["BALLDONTLIE_NCAABB_REQUEST_INTERVAL_SECONDS"]["restartRequired"] is True
+    )
+
+
+def test_balldontlie_interval_for_sport_uses_ncaabb_setting(tmp_path: Path) -> None:
+    from sportsneurd.main import balldontlie_interval_for
+
+    settings = load_app_settings(seeded_store(tmp_path / "settings.db"), SECRETS)
+    interval_for = balldontlie_interval_for(settings)
+
+    assert interval_for("NCAABB") == 1.05
+    assert interval_for("NBA") == 15.0
+    assert interval_for("NFL") == 15.0
+
+
 def test_default_settings_path_is_application_support(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

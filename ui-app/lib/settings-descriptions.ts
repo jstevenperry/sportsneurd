@@ -25,4 +25,6 @@ export const SETTING_DESCRIPTIONS: Record<string, string> = {
   SPORTSNEURD_WORKER_LEASE_SECONDS: "Seconds a worker keeps a job before the job can be given to another worker.",
   SPORTSNEURD_THEODDSAPI_KEY: "Access key for the-odds-api betting odds service.",
   BALLDONTLIE_API_TOKEN: "Access token for the BallDontLie game data service.",
+  BALLDONTLIE_NCAABB_REQUEST_INTERVAL_SECONDS:
+    "Seconds to wait between NCAABB game data requests. 1.05 keeps requests under 60 per minute.",
 };

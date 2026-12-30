@@ -33,6 +33,13 @@ COMMA_SEPARATED_FIELDS = frozenset(
 
 
 BALLDONTLIE_INTERVAL_KEY = "BALLDONTLIE_REQUEST_INTERVAL_SECONDS"
+BALLDONTLIE_NCAABB_INTERVAL_KEY = "BALLDONTLIE_NCAABB_REQUEST_INTERVAL_SECONDS"
+BALLDONTLIE_FIELDS = frozenset(
+    {
+        "balldontlie_request_interval_seconds",
+        "balldontlie_ncaabb_request_interval_seconds",
+    }
+)
 
 DEFAULT_SETTINGS: dict[str, str] = {
     "SPORTSNEURD_BIND_HOST": "127.0.0.1",
@@ -58,6 +65,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "SPORTSNEURD_WORKER_IDLE_MINUTES": "5",
     "SPORTSNEURD_WORKER_LEASE_SECONDS": "900",
     BALLDONTLIE_INTERVAL_KEY: "15.0",
+    BALLDONTLIE_NCAABB_INTERVAL_KEY: "1.05",
 }
 
 
@@ -72,9 +80,12 @@ def _app_setting_keys() -> dict[str, str]:
     keys = {
         ENV_PREFIX + name.upper(): name
         for name in AppSettings.model_fields
-        if name != "balldontlie_request_interval_seconds"
+        if name not in BALLDONTLIE_FIELDS
     }
     keys[BALLDONTLIE_INTERVAL_KEY] = "balldontlie_request_interval_seconds"
+    keys[BALLDONTLIE_NCAABB_INTERVAL_KEY] = (
+        "balldontlie_ncaabb_request_interval_seconds"
+    )
     return keys
 
 
@@ -224,6 +235,7 @@ RESTART_REQUIRED_FIELDS = frozenset(
         "batch_queue_capacity",
         "max_batch_iterations",
         "balldontlie_request_interval_seconds",
+        "balldontlie_ncaabb_request_interval_seconds",
         "tournament_distance_factor",
         "process_manager",
     }
