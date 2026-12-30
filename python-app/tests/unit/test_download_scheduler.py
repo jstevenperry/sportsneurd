@@ -1,6 +1,6 @@
 """Unit tests for the scheduled season download run."""
 
-from datetime import datetime
+from datetime import datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -8,6 +8,7 @@ from sportsneurd.application.data_download import ActiveDownloadJobError, JobSta
 from sportsneurd.application.download_scheduler import (
     SeasonDownloadRun,
     latest_season_year,
+    season_download_jobs,
 )
 
 CENTRAL = ZoneInfo("America/Chicago")
@@ -133,3 +134,31 @@ def test_latest_season_year_is_none_when_the_sport_has_no_seasons(
     tmp_path: Path,
 ) -> None:
     assert latest_season_year(tmp_path, "NFL") is None
+
+
+def test_season_download_jobs_run_each_sport_at_its_own_time() -> None:
+    jobs = season_download_jobs(
+        service=FakeDownloadService(),  # type: ignore[arg-type]
+        sports=lambda: ["NBA", "NFL", "NCAABB"],
+        latest_season=every_sport_at_2026,
+    )
+
+    assert {job.name: job.at for job in jobs} == {
+        "season-download-NCAABB": time(6, 30),
+        "season-download-NFL": time(7, 0),
+        "season-download-NBA": time(7, 30),
+    }
+
+
+def test_season_download_jobs_download_only_the_configured_sports() -> None:
+    service = FakeDownloadService()
+    jobs = season_download_jobs(
+        service=service,  # type: ignore[arg-type]
+        sports=lambda: ["NFL"],
+        latest_season=every_sport_at_2026,
+    )
+
+    for job in jobs:
+        job.run(at(2026, 12, 21, 7, 0))
+
+    assert service.started == [("NFL", 2026)]

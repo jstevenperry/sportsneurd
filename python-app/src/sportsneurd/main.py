@@ -45,9 +45,8 @@ from sportsneurd.application.daily_scheduler import (
 from sportsneurd.application.data_download import DownloadService
 from sportsneurd.application.dependencies import ApplicationDependencies
 from sportsneurd.application.download_scheduler import (
-    DOWNLOAD_RUN_TIME,
-    SeasonDownloadRun,
     latest_season_year,
+    season_download_jobs,
 )
 from sportsneurd.application.evaluation import EvaluationService
 from sportsneurd.application.odds_download import OddsDownloadService
@@ -576,15 +575,11 @@ def create_application() -> FastAPI:
             odds_run_times(),
             OddsDownloadRun(odds, lambda: live.odds_schedule_sports),
         ),
-        DailyJob(
-            "season-downloads",
-            DOWNLOAD_RUN_TIME,
-            SeasonDownloadRun(
-                service=downloads,
-                sports=lambda: live.download_schedule_sports,
-                latest_season=lambda sport: latest_season_year(
-                    settings.resource_root, sport
-                ),
+        *season_download_jobs(
+            service=downloads,
+            sports=lambda: live.download_schedule_sports,
+            latest_season=lambda sport: latest_season_year(
+                settings.resource_root, sport
             ),
         ),
     ]

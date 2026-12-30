@@ -1,4 +1,4 @@
-"""The scheduled daily season download, one sport at a time, for the current season."""
+"""The scheduled daily season downloads, one sport per job, for the current season."""
 
 import logging
 import time
@@ -8,11 +8,16 @@ from datetime import time as clock_time
 from pathlib import Path
 from typing import Protocol
 
+from sportsneurd.application.daily_scheduler import DailyJob
 from sportsneurd.application.data_download import ActiveDownloadJobError, JobState
 
 logger = logging.getLogger(__name__)
 
-DOWNLOAD_RUN_TIME = clock_time(6, 30)
+DOWNLOAD_RUN_TIMES: dict[str, clock_time] = {
+    "NCAABB": clock_time(6, 30),
+    "NFL": clock_time(7, 0),
+    "NBA": clock_time(7, 30),
+}
 POLL_SECONDS = 5.0
 
 
@@ -86,3 +91,27 @@ class SeasonDownloadRun:
     def _wait(self, job_id: str) -> None:
         while self._service.get(job_id).state is JobState.RUNNING:
             time.sleep(self._poll_seconds)
+
+
+def season_download_jobs(
+    *,
+    service: DownloadStarter,
+    sports: Callable[[], Sequence[str]],
+    latest_season: Callable[[str], int | None],
+) -> list[DailyJob]:
+    """Return one daily job per sport in ``DOWNLOAD_RUN_TIMES``.
+
+    A sport runs only while it is listed in ``sports``, read at each run.
+    """
+
+    def run_for(sport: str) -> SeasonDownloadRun:
+        return SeasonDownloadRun(
+            service=service,
+            sports=lambda: [sport] if sport in sports() else [],
+            latest_season=latest_season,
+        )
+
+    return [
+        DailyJob(f"season-download-{sport}", at, run_for(sport))
+        for sport, at in DOWNLOAD_RUN_TIMES.items()
+    ]
