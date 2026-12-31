@@ -14,9 +14,9 @@ from sportsneurd.application.data_download import ActiveDownloadJobError, JobSta
 logger = logging.getLogger(__name__)
 
 DOWNLOAD_RUN_TIMES: dict[str, clock_time] = {
-    "NCAABB": clock_time(6, 30),
-    "NFL": clock_time(7, 0),
-    "NBA": clock_time(7, 30),
+    "NFL": clock_time(6, 30),
+    "NBA": clock_time(7, 0),
+    "NCAABB": clock_time(7, 30),
 }
 POLL_SECONDS = 5.0
 

@@ -15,6 +15,7 @@ import {
   h2hBet,
   isPotentialUpset,
   netPayout,
+  NEURDQ_TOOLTIP,
   PREDICTION_TITLES,
   predict,
   recentPickTone,
@@ -176,7 +177,7 @@ export function PredictionTables({
             <thead>
               <tr>
                 <th>Date</th>
-                <th>Matchup <span className="section-note">AWAY (H2H,SPREAD,CONFIDENCE) AT HOME (H2H,SPREAD,CONFIDENCE)</span></th>
+                <th>Matchup <span className="section-note">AWAY (H2H,SPREAD,<span title={NEURDQ_TOOLTIP}>NEURDQ</span>) AT HOME (H2H,SPREAD,<span title={NEURDQ_TOOLTIP}>NEURDQ</span>)</span></th>
                 <th>Final Score</th>
                 <th>H2H ($1)</th>
                 <th>Spread ($1)</th>
@@ -229,7 +230,7 @@ export function PredictionTables({
             <tr>
               <th>Date</th>
               <th>
-                Matchup <span className="section-note">AWAY (H2H,SPREAD,CONFIDENCE) AT HOME (H2H,SPREAD,CONFIDENCE)</span>
+                Matchup <span className="section-note">AWAY (H2H,SPREAD,<span title={NEURDQ_TOOLTIP}>NEURDQ</span>) AT HOME (H2H,SPREAD,<span title={NEURDQ_TOOLTIP}>NEURDQ</span>)</span>
               </th>
               <th>Predicted Winner</th>
             </tr>

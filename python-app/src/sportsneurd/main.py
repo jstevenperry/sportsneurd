@@ -10,7 +10,7 @@ import signal
 import socket
 import tempfile
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -220,6 +220,15 @@ class RequestSizeLimitMiddleware:
             return await receive()
 
         await self.app(scope, replay_receive, send)
+
+
+def balldontlie_interval_for(settings: AppSettings) -> Callable[[str], float]:
+    def interval_for(sport: str) -> float:
+        if sport == "NCAABB":
+            return settings.balldontlie_ncaabb_request_interval_seconds
+        return settings.balldontlie_request_interval_seconds
+
+    return interval_for
 
 
 def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> FastAPI:
@@ -565,9 +574,7 @@ def create_application() -> FastAPI:
         api_token=secret_source("BALLDONTLIE_API_TOKEN", store),
         throttle=RequestThrottle(settings.balldontlie_request_interval_seconds),
         status=status,
-        request_interval_for=lambda _sport: (
-            settings.balldontlie_request_interval_seconds
-        ),
+        request_interval_for=balldontlie_interval_for(settings),
     )
     daily_jobs: list[DailyJob | SlotJob] = [
         SlotJob(

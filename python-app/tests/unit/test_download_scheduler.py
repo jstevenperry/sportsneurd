@@ -144,9 +144,9 @@ def test_season_download_jobs_run_each_sport_at_its_own_time() -> None:
     )
 
     assert {job.name: job.at for job in jobs} == {
-        "season-download-NCAABB": time(6, 30),
-        "season-download-NFL": time(7, 0),
-        "season-download-NBA": time(7, 30),
+        "season-download-NFL": time(6, 30),
+        "season-download-NBA": time(7, 0),
+        "season-download-NCAABB": time(7, 30),
     }
 
 

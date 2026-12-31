@@ -37,6 +37,9 @@ class AppSettings(BaseSettings):
     worker_idle_minutes: float = Field(gt=0, allow_inf_nan=False)
     worker_lease_seconds: float = Field(gt=0, allow_inf_nan=False)
     balldontlie_request_interval_seconds: float = Field(gt=0, allow_inf_nan=False)
+    balldontlie_ncaabb_request_interval_seconds: float = Field(
+        gt=0, allow_inf_nan=False
+    )
 
     @field_validator("training_log_level", "access_log_level", mode="before")
     @classmethod
