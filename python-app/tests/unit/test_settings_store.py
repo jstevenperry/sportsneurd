@@ -88,6 +88,43 @@ def test_ncaabb_interval_resolves_from_database_and_is_listed_on_admin(
     )
 
 
+@pytest.mark.parametrize(
+    "key",
+    [
+        "SPORTSNEURD_WORKER_LEASE_SECONDS",
+        "SPORTSNEURD_WORKER_IDLE_MINUTES",
+        "SPORTSNEURD_SHUTDOWN_DEADLINE_SECONDS",
+        "SPORTSNEURD_PERFORMANCE_THRESHOLD",
+        "SPORTSNEURD_SMOOTH_TRAINING_DATA",
+        "SPORTSNEURD_SMOOTH_EVALUATION_DATA",
+    ],
+)
+def test_startup_read_settings_are_marked_restart_required(
+    tmp_path: Path, key: str
+) -> None:
+    store = seeded_store(tmp_path / "settings.db")
+    rows = {row["key"]: row for row in admin_setting_rows(store, environ=SECRETS)}
+
+    assert rows[key]["restartRequired"] is True
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "SPORTSNEURD_SIMULATION_WORKERS",
+        "SPORTSNEURD_ODDS_SCHEDULE_SPORTS",
+        "SPORTSNEURD_DOWNLOAD_SCHEDULE_SPORTS",
+    ],
+)
+def test_live_read_settings_are_not_marked_restart_required(
+    tmp_path: Path, key: str
+) -> None:
+    store = seeded_store(tmp_path / "settings.db")
+    rows = {row["key"]: row for row in admin_setting_rows(store, environ=SECRETS)}
+
+    assert rows[key]["restartRequired"] is False
+
+
 def test_balldontlie_interval_for_sport_uses_ncaabb_setting(tmp_path: Path) -> None:
     from sportsneurd.main import balldontlie_interval_for
 
