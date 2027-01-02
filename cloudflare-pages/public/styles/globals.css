@@ -253,6 +253,12 @@ main > form {
   background: var(--card);
 }
 
+.futuristic-text {
+  font-family: var(--font-orbitron), var(--font-oxanium), Arial, sans-serif;
+  letter-spacing: 0.04em;
+  line-height: 1.9;
+}
+
 fieldset {
   border: none;
   display: flex;
