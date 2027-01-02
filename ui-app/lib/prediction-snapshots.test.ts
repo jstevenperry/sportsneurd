@@ -14,8 +14,10 @@ describe("buildSnapshotPage", () => {
     });
 
     expect(html).toContain("<title>NFL Predictions | SportsNeurd</title>");
-    expect(html).toContain('href="/styles/globals.css"');
-    expect(html).toContain('href="/terms.html"');
+    expect(html).toContain('href="../../styles/globals.css"');
+    expect(html).toContain('href="../../terms.html"');
+    expect(html).toContain('href="../../predictions/nfl.html"');
+    expect(html).toContain('src="../../images/SportsNeurdBanner.png"');
     expect(html).toContain('<section class="predictions">TABLE</section>');
   });
 });
@@ -34,7 +36,9 @@ describe("buildSportPage", () => {
     const older = html.indexOf("nfl-predictions-20261230.html");
     expect(newer).toBeGreaterThan(-1);
     expect(older).toBeGreaterThan(newer);
-    expect(html).toContain('href="/predictions/nfl/nfl-predictions-20261231.html"');
+    expect(html).toContain('href="nfl/nfl-predictions-20261231.html"');
+    expect(html).toContain('href="../styles/globals.css"');
+    expect(html).not.toMatch(/href="\//);
     expect(html).toContain("2026-12-31");
   });
 

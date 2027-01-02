@@ -398,6 +398,15 @@ button:disabled {
   background: #9999ff;
 }
 
+.sport-menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .run-block {
   position: relative;
 }
