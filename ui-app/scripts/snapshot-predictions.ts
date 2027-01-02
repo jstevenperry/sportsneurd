@@ -44,8 +44,10 @@ async function captureSport(browser: Browser, sport: string) {
       const clone = section.cloneNode(true) as HTMLElement;
       clone.querySelectorAll(".predictions-controls").forEach((node) => node.remove());
       // The live React switches do nothing in a static file. Mark each with a placeholder, in table order (recent, then upcoming).
+      // Query once: replacing a node shifts the indexes of a live query.
+      const labels = Array.from(clone.querySelectorAll(".nd-switch-label"));
       ["recent", "upcoming"].forEach((table, index) => {
-        const node = clone.querySelectorAll(".nd-switch-label")[index];
+        const node = labels[index];
         if (node) node.outerHTML = `<span data-no-odds-switch="${table}"></span>`;
       });
       return clone.outerHTML;
