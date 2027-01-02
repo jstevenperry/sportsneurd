@@ -154,6 +154,25 @@ describe("PredictionTables", () => {
     expect(within(upcomingTable).queryAllByText("Epsilon", { exact: false }).length).toBeGreaterThan(0);
   });
 
+  it("marks rows without odds per table so a saved snapshot can hide them", () => {
+    const recent = [
+      game({ id: 1, date: "2026-10-22", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 100, awayScore: 90, h2h: { home: -110, away: -110 }, spreads: null }),
+      game({ id: 2, date: "2026-10-23", homeTeam: "Gamma", awayTeam: "Delta", homeScore: 100, awayScore: 90, h2h: null, spreads: null }),
+    ];
+    const upcoming = [
+      game({ id: 3, date: "2026-10-30", homeTeam: "Epsilon", awayTeam: "Zeta", h2h: null, spreads: null }),
+      game({ id: 4, date: "2026-10-31", homeTeam: "Eta", awayTeam: "Theta", h2h: { home: -110, away: -110 }, spreads: null }),
+    ];
+    const { container } = render(<PredictionTables schedule={{ ...schedule, recent, upcoming }} scores={teamScores([...recent, ...upcoming])} />);
+
+    const recentMarked = container.querySelectorAll('tr[data-no-odds="recent"]');
+    const upcomingMarked = container.querySelectorAll('tr[data-no-odds="upcoming"]');
+    expect(recentMarked).toHaveLength(1);
+    expect(recentMarked[0].textContent).toContain("Gamma");
+    expect(upcomingMarked).toHaveLength(1);
+    expect(upcomingMarked[0].textContent).toContain("Epsilon");
+  });
+
   it("hides recent games without odds from a separate switch in the Recent games header", () => {
     const recent = [
       game({ id: 1, date: "2026-10-22", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 100, awayScore: 90, h2h: { home: -110, away: -110 }, spreads: null }),

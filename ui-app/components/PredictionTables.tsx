@@ -187,7 +187,7 @@ export function PredictionTables({
               {recentBets.map(({ game, prediction, tone, h2h, spread }) => {
                 const bookWrong = bookmakerPickedWrong(game);
                 return (
-                  <tr key={game.id}>
+                  <tr key={game.id} data-no-odds={hasOdds(game) ? undefined : "recent"}>
                     <DateCell game={game} />
                     <td className={tone === "incorrect" ? "pick-incorrect" : undefined}>
                       <MatchupCell game={game} prediction={prediction} />
@@ -243,7 +243,7 @@ export function PredictionTables({
             ) : (
               upcomingRows.map(({ game, prediction }) => {
                 return (
-                  <tr key={game.id}>
+                  <tr key={game.id} data-no-odds={hasOdds(game) ? undefined : "upcoming"}>
                     <DateCell game={game} />
                     <td>
                       <MatchupCell game={game} prediction={prediction} />

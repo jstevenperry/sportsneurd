@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildSnapshotPage,
   buildSportPage,
+  noOddsSwitchHtml,
   parseSnapshotName,
   snapshotFileName,
 } from "./prediction-snapshots";
@@ -19,6 +20,14 @@ describe("buildSnapshotPage", () => {
     expect(html).toContain('href="../../predictions/nfl.html"');
     expect(html).toContain('src="../../images/SportsNeurdBanner.png"');
     expect(html).toContain('<section class="predictions">TABLE</section>');
+  });
+
+  it("builds a CSS-only switch for one table that works without JavaScript", () => {
+    const html = noOddsSwitchHtml("upcoming");
+
+    expect(html).toContain('<input type="checkbox" id="hide-upcoming-no-odds" class="nd-switch" />');
+    expect(html).toContain('<label class="nd-switch-label" for="hide-upcoming-no-odds">');
+    expect(html).toContain("Hide NO ODDS games");
   });
 });
 
@@ -38,6 +47,8 @@ describe("buildSportPage", () => {
     expect(older).toBeGreaterThan(newer);
     expect(html).toContain('href="nfl/nfl-predictions-20261231.html"');
     expect(html).toContain('href="../styles/globals.css"');
+    expect(html).toContain('class="site-section futuristic-text"');
+    expect(html).toContain("SELECT A DATE TO OPEN THAT DAY");
     expect(html).not.toMatch(/href="\//);
     expect(html).toContain("2026-12-31");
   });

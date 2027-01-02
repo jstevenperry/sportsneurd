@@ -8,6 +8,7 @@ import { chromium, type Browser } from "playwright";
 import {
   buildSnapshotPage,
   buildSportPage,
+  noOddsSwitchHtml,
   snapshotFileName,
 } from "../lib/prediction-snapshots";
 
@@ -42,12 +43,22 @@ async function captureSport(browser: Browser, sport: string) {
     const bodyHtml = await page.locator("section.predictions").evaluate((section) => {
       const clone = section.cloneNode(true) as HTMLElement;
       clone.querySelectorAll(".predictions-controls").forEach((node) => node.remove());
+      // The live React switches do nothing in a static file. Mark each with a placeholder, in table order (recent, then upcoming).
+      ["recent", "upcoming"].forEach((table, index) => {
+        const node = clone.querySelectorAll(".nd-switch-label")[index];
+        if (node) node.outerHTML = `<span data-no-odds-switch="${table}"></span>`;
+      });
       return clone.outerHTML;
     });
+    const filledHtml = bodyHtml.replace(
+      /<span data-no-odds-switch="(recent|upcoming)"><\/span>/g,
+      (_, table: "recent" | "upcoming") => noOddsSwitchHtml(table),
+    );
+
 
     const sportDir = path.join(outputRoot, "predictions", sport);
     await mkdir(sportDir, { recursive: true });
-    await writeFile(path.join(sportDir, fileName), buildSnapshotPage({ sport, bodyHtml }));
+    await writeFile(path.join(sportDir, fileName), buildSnapshotPage({ sport, bodyHtml: filledHtml }));
 
     const fileNames = (await readdir(sportDir)).filter((name) => name.endsWith(".html"));
     await writeFile(

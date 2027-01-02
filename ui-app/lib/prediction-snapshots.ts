@@ -61,6 +61,12 @@ ${content}
 `;
 }
 
+// Builds the CSS-only hide switch for one table. Checking it hides that table's rows without odds (see globals.css).
+export function noOddsSwitchHtml(table: "recent" | "upcoming"): string {
+  const id = `hide-${table}-no-odds`;
+  return `<label class="nd-switch-label" for="${id}"><input type="checkbox" id="${id}" class="nd-switch" />Hide NO ODDS games</label>`;
+}
+
 // Snapshot pages live in predictions/<sport>/, two levels below the site root.
 export function buildSnapshotPage({ sport, bodyHtml }: SnapshotPageInput): string {
   const name = sport.toUpperCase();
@@ -91,8 +97,16 @@ export function buildSportPage({ sport, fileNames }: SportPageInput): string {
           )
           .join("\n          ");
 
-  const content = `      <section class="site-section">
+  const content = `      <section class="site-section futuristic-text">
         <h2>Predictions: ${name}</h2>
+        <p>
+          VIEW THE SAVED ${name} PREDICTION REPORTS. ONE REPORT IS SAVED PER DAY.<br />
+          EACH REPORT SHOWS THE SIMULATED OUTCOMES OF UPCOMING GAMES.<br />
+          EACH REPORT ALSO SHOWS RECENT GAMES: FINISHED GAMES, THE PREDICTED WINNER, AND THE FINAL SCORE.<br />
+          THE BET COLUMNS SHOW A HYPOTHETICAL $1 BET ON EACH GAME. A WIN PAYS THE PROFIT AT THE LISTED ODDS. A LOSS COSTS $1. A PUSH IS $0.<br />
+          SELECT A DATE TO OPEN THAT DAY'S REPORT.<br />
+          FOR ENTERTAINMENT ONLY. READ THE <a href="../terms.html">TERMS</a> BEFORE YOU USE THIS SITE.
+        </p>
         <ul class="snapshot-list">
           ${items}
         </ul>
