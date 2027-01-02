@@ -12,6 +12,7 @@ import tempfile
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 
 import psutil
@@ -33,6 +34,7 @@ from sportsneurd.api.admin import (
 )
 from sportsneurd.api.cfb import create_sport_router as create_cfb_router
 from sportsneurd.api.common import UnhandledErrorMiddleware, install_error_handlers
+from sportsneurd.api.jobs_admin import create_jobs_router
 from sportsneurd.api.mlb import create_sport_router as create_mlb_router
 from sportsneurd.api.nba import create_sport_router as create_nba_router
 from sportsneurd.api.ncaabb import create_sport_router as create_ncaabb_router
@@ -53,7 +55,12 @@ from sportsneurd.application.download_scheduler import (
     season_download_jobs,
 )
 from sportsneurd.application.evaluation import EvaluationService
-from sportsneurd.application.odds_download import OddsDownloadService
+from sportsneurd.application.job_history import (
+    JOB_HISTORY_FILE_NAME,
+    JobHistory,
+    record_job,
+)
+from sportsneurd.application.odds_download import CENTRAL_TIME, OddsDownloadService
 from sportsneurd.application.odds_scheduler import (
     OddsDownloadRun,
     odds_run_times,
@@ -330,6 +337,15 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
         app.include_router(create_odds_router(dependencies.odds))
     if dependencies.settings_store is not None:
         app.include_router(create_settings_router(dependencies.settings_store))
+    if (
+        dependencies.daily_scheduler is not None
+        and dependencies.job_history is not None
+    ):
+        app.include_router(
+            create_jobs_router(
+                dependencies.daily_scheduler.jobs, dependencies.job_history
+            )
+        )
     app.include_router(create_snapshot_router(SnapshotService(ui_app_dir=UI_APP_DIR)))
 
     @app.get("/status")
@@ -600,11 +616,13 @@ def create_application() -> FastAPI:
         ),
         snapshot_job(ui_app_dir=UI_APP_DIR),
     ]
+    job_history = JobHistory(settings.resource_root / JOB_HISTORY_FILE_NAME)
+    job_clock = functools.partial(datetime.now, CENTRAL_TIME)
     daily_scheduler = (
         None
         if os.environ.get("SPORTSNEURD_WORKER_TOKEN")
         else DailyScheduler(
-            jobs=daily_jobs,
+            jobs=[record_job(job, job_history, job_clock) for job in daily_jobs],
             lock=SchedulerLock(settings.resource_root / LOCK_FILE_NAME),
         )
     )
@@ -625,6 +643,7 @@ def create_application() -> FastAPI:
         ),
         odds=odds,
         daily_scheduler=daily_scheduler,
+        job_history=job_history,
         settings_store=store,
     )
     return create_app(settings, dependencies)

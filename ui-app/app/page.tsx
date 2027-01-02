@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import { AdminView } from "@/components/AdminView";
 import { AnalyticsView, type AnalyticsCache } from "@/components/AnalyticsView";
+import { AutomaticJobsView } from "@/components/AutomaticJobsView";
 import { PredictionsView } from "@/components/PredictionsView";
 import { ProcessDashboard } from "@/components/ProcessDashboard";
 import { ProcessList } from "@/components/ProcessList";
@@ -18,6 +19,8 @@ import { formatStartedAt } from "@/lib/status-client";
 import type { Responder } from "@/lib/types";
 import { acquireWorker } from "@/lib/worker-client";
 
+type AdminScreen = "settings" | "jobs";
+
 export default function Home() {
   const [responders, setResponders] = useState<Responder[]>([]);
   const [reservedPorts] = useState(() => new Set<number>());
@@ -28,7 +31,7 @@ export default function Home() {
   const [selectedAnalyticsSport, setSelectedAnalyticsSport] = useState<string | null>(null);
   const [analyticsCache] = useState<AnalyticsCache>(() => new Map());
   const [selectedStartRun, setSelectedStartRun] = useState(false);
-  const [selectedAdmin, setSelectedAdmin] = useState(false);
+  const [selectedAdminScreen, setSelectedAdminScreen] = useState<AdminScreen | null>(null);
 
   useEffect(
     () =>
@@ -77,13 +80,14 @@ export default function Home() {
       </div>
       <div className="panels">
         <aside>
+          <h2>Admin</h2>
           <ul>
             <li>
               <button
                 type="button"
-                aria-pressed={selectedAdmin}
+                aria-pressed={selectedAdminScreen === "settings"}
                 onClick={() => {
-                  setSelectedAdmin(true);
+                  setSelectedAdminScreen("settings");
                   setSelectedSport(null);
                   setSelectedAnalyticsSport(null);
                   setSelectedPort(null);
@@ -91,7 +95,23 @@ export default function Home() {
                   setShutdownMessage(null);
                 }}
               >
-                ADMIN
+                SETTINGS
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                aria-pressed={selectedAdminScreen === "jobs"}
+                onClick={() => {
+                  setSelectedAdminScreen("jobs");
+                  setSelectedSport(null);
+                  setSelectedAnalyticsSport(null);
+                  setSelectedPort(null);
+                  setSelectedStartRun(false);
+                  setShutdownMessage(null);
+                }}
+              >
+                AUTOMATIC JOBS
               </button>
             </li>
           </ul>
@@ -105,7 +125,7 @@ export default function Home() {
                   aria-pressed={selectedSport === sport}
                   onClick={() => {
                     setSelectedSport(sport);
-                    setSelectedAdmin(false);
+                    setSelectedAdminScreen(null);
                     setSelectedAnalyticsSport(null);
                     setSelectedPort(null);
                     setSelectedStartRun(false);
@@ -127,7 +147,7 @@ export default function Home() {
                   aria-pressed={selectedAnalyticsSport === sport}
                   onClick={() => {
                     setSelectedAnalyticsSport(sport);
-                    setSelectedAdmin(false);
+                    setSelectedAdminScreen(null);
                     setSelectedSport(null);
                     setSelectedPort(null);
                     setSelectedStartRun(false);
@@ -146,7 +166,7 @@ export default function Home() {
             selectedPort={selectedPort}
             onSelect={(port) => {
               setSelectedPort(port);
-              setSelectedAdmin(false);
+              setSelectedAdminScreen(null);
               setSelectedSport(null);
               setSelectedAnalyticsSport(null);
               setSelectedStartRun(false);
@@ -166,8 +186,12 @@ export default function Home() {
             />
           )}
 
-          {selectedAdmin && (
+          {selectedAdminScreen === "settings" && (
             <AdminView baseUrl={config.baseUrl} port={pickSportsneurdPort(responders)} />
+          )}
+
+          {selectedAdminScreen === "jobs" && (
+            <AutomaticJobsView baseUrl={config.baseUrl} port={pickSportsneurdPort(responders)} />
           )}
 
           {selectedSport && (
@@ -185,7 +209,7 @@ export default function Home() {
             />
           )}
 
-          {!selectedStartRun && !selectedAdmin && !selectedSport && !selectedAnalyticsSport && !selected && (
+          {!selectedStartRun && !selectedAdminScreen && !selectedSport && !selectedAnalyticsSport && !selected && (
             <p>Select a process to see its status.</p>
           )}
 
@@ -221,7 +245,7 @@ export default function Home() {
                     className="lcars-button"
                     onClick={() => {
                       setSelectedStartRun(true);
-                      setSelectedAdmin(false);
+                      setSelectedAdminScreen(null);
                       setSelectedPort(null);
                       setSelectedSport(null);
                       setSelectedAnalyticsSport(null);

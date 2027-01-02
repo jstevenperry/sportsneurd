@@ -1088,6 +1088,34 @@ button:disabled {
   background: var(--card);
 }
 
+.automatic-jobs .job-card {
+  margin-bottom: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-left: 0.5rem solid #ffcc99;
+  border-radius: 1rem;
+  background: var(--card);
+}
+
+.automatic-jobs .job-card h3 {
+  margin: 0 0 0.5rem;
+}
+
+.automatic-jobs .job-card dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0 0 0.75rem;
+}
+
+.automatic-jobs .job-card dt {
+  color: #9999ff;
+}
+
+.automatic-jobs .job-card dd {
+  margin: 0;
+}
+
 .process-metric-card h3 {
   margin: 0;
 }
