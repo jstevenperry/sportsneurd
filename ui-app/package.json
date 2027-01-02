@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "snapshot:predictions": "tsx scripts/snapshot-predictions.ts"
   },
   "dependencies": {
     "next": "16.5.1",
@@ -23,6 +24,8 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
     "jsdom": "^31.0.1",
+    "playwright": "^1.66.1",
+    "tsx": "^4.23.18",
     "typescript": "^5",
     "vitest": "^4.1.12"
   }

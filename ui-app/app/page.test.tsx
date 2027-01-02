@@ -35,6 +35,10 @@ vi.mock("@/components/AdminView", () => ({
   AdminView: () => <div>Admin view</div>,
 }));
 
+vi.mock("@/components/AutomaticJobsView", () => ({
+  AutomaticJobsView: () => <div>Automatic jobs view</div>,
+}));
+
 vi.mock("@/lib/scanner", () => ({
   scanPorts: vi.fn(),
   startPolling: vi.fn(() => () => {}),
@@ -157,12 +161,21 @@ describe("Home sidebar", () => {
   });
 });
 
-describe("Home ADMIN item", () => {
-  it("opens the ADMIN view from the sidebar", () => {
+describe("Home ADMIN section", () => {
+  it("opens the SETTINGS view from the sidebar", () => {
     render(<Home />);
 
-    fireEvent.click(screen.getByRole("button", { name: "ADMIN" }));
+    fireEvent.click(screen.getByRole("button", { name: "SETTINGS" }));
 
     expect(screen.getByText("Admin view")).toBeTruthy();
+  });
+
+  it("opens the AUTOMATIC JOBS view from the sidebar", () => {
+    render(<Home />);
+
+    fireEvent.click(screen.getByRole("button", { name: "AUTOMATIC JOBS" }));
+
+    expect(screen.getByText("Automatic jobs view")).toBeTruthy();
+    expect(screen.queryByText("Admin view")).toBeNull();
   });
 });

@@ -48,7 +48,7 @@ export async function saveSetting({
   return (body as { setting: AdminSettingRow }).setting;
 }
 
-async function request(fetchImpl: FetchLike, url: string, init: RequestInit): Promise<unknown> {
+export async function request(fetchImpl: FetchLike, url: string, init: RequestInit): Promise<unknown> {
   let response: Response;
   try {
     response = await fetchImpl(url, init);

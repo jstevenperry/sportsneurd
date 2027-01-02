@@ -6,6 +6,7 @@ from typing import Protocol
 
 from sportsneurd.application.daily_scheduler import DailyScheduler
 from sportsneurd.application.data_download import DownloadService
+from sportsneurd.application.job_history import JobHistory
 from sportsneurd.application.odds_download import OddsDownloadService
 from sportsneurd.application.training import (
     ModelRepository,
@@ -14,8 +15,8 @@ from sportsneurd.application.training import (
 )
 from sportsneurd.domain.models import ModelHandle
 from sportsneurd.domain.schemas import SportSchema
-from sportsneurd.sports.registry import SportRegistry
 from sportsneurd.settings_store import SettingsStore
+from sportsneurd.sports.registry import SportRegistry
 from sportsneurd.status import StatusService
 
 
@@ -74,5 +75,6 @@ class ApplicationDependencies:
     downloads: DownloadService | None = None
     odds: OddsDownloadService | None = None
     daily_scheduler: DailyScheduler | None = None
+    job_history: JobHistory | None = None
     predictions: Callable[[str, int], Mapping[str, object]] | None = None
     settings_store: SettingsStore | None = None

@@ -1,6 +1,6 @@
 import type { RunType } from "@/lib/types";
 
-type TrainingRunType = Exclude<RunType, "DOWNLOAD" | "ODDS_DOWNLOAD">;
+type TrainingRunType = Exclude<RunType, "DOWNLOAD" | "ODDS_DOWNLOAD" | "PREDICTIONS_SNAPSHOT">;
 
 export type RunResult =
   | {

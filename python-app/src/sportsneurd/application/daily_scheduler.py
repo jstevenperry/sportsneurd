@@ -152,6 +152,10 @@ class DailyScheduler:
         self._lock = lock
         self._clock = clock
 
+    @property
+    def jobs(self) -> tuple[DailyJob | SlotJob, ...]:
+        return tuple(self._jobs)
+
     def step(self, now: datetime) -> datetime:
         """Run every due job, in time order, and return the next wake time."""
         now = now.astimezone(CENTRAL_TIME)
@@ -171,3 +175,20 @@ class DailyScheduler:
                 await asyncio.sleep(max(delay, 0.0))
         finally:
             self._lock.release()
+
+
+def job_times(job: DailyJob | SlotJob) -> tuple[time, ...]:
+    """The Central times at which ``job`` is scheduled each day."""
+    return tuple(sorted(job.slots)) if isinstance(job, SlotJob) else (job.at,)
+
+
+def next_run_at(job: DailyJob | SlotJob, now: datetime) -> datetime:
+    """The next scheduled time of ``job`` after ``now``, whether or not it ran."""
+    now = now.astimezone(CENTRAL_TIME)
+    for day_offset in (0, 1):
+        day = now.date() + timedelta(days=day_offset)
+        for at in job_times(job):
+            slot = _slot(day, at)
+            if slot > now:
+                return slot
+    raise AssertionError("a job with no scheduled times has no next run")
