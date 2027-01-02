@@ -236,6 +236,12 @@ RESTART_REQUIRED_FIELDS = frozenset(
         "max_batch_iterations",
         "balldontlie_request_interval_seconds",
         "balldontlie_ncaabb_request_interval_seconds",
+        "worker_lease_seconds",
+        "worker_idle_minutes",
+        "shutdown_deadline_seconds",
+        "performance_threshold",
+        "smooth_training_data",
+        "smooth_evaluation_data",
         "tournament_distance_factor",
         "process_manager",
     }
