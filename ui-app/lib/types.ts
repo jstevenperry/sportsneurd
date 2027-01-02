@@ -5,7 +5,8 @@ export type RunType =
   | "BATCH_TRAINING"
   | "SIMULATION"
   | "DOWNLOAD"
-  | "ODDS_DOWNLOAD";
+  | "ODDS_DOWNLOAD"
+  | "PREDICTIONS_SNAPSHOT";
 
 export type RunOutcome = "COMPLETED" | "FAILED" | "CANCELLED";
 

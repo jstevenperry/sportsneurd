@@ -1,0 +1,10 @@
+@import url("https://fonts.googleapis.com/css2?family=Geist:wght@100..900&family=Geist+Mono:wght@100..900&family=Michroma&family=Orbitron:wght@400..900&family=Oxanium:wght@200..800&family=Share+Tech+Mono&display=swap");
+
+:root {
+  --font-geist-sans: "Geist", sans-serif;
+  --font-geist-mono: "Geist Mono", monospace;
+  --font-michroma: "Michroma", sans-serif;
+  --font-orbitron: "Orbitron", sans-serif;
+  --font-oxanium: "Oxanium", sans-serif;
+  --font-share-tech-mono: "Share Tech Mono", monospace;
+}

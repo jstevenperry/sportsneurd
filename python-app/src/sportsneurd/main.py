@@ -26,7 +26,11 @@ from sportsneurd.adapters.balldontlie import RequestThrottle
 from sportsneurd.adapters.filesystem_resources import FilesystemDatasetProvider
 from sportsneurd.adapters.keras_backend import KerasBackend
 from sportsneurd.adapters.model_repository import FilesystemModelRepository
-from sportsneurd.api.admin import create_admin_router, create_odds_router
+from sportsneurd.api.admin import (
+    create_admin_router,
+    create_odds_router,
+    create_snapshot_router,
+)
 from sportsneurd.api.cfb import create_sport_router as create_cfb_router
 from sportsneurd.api.common import UnhandledErrorMiddleware, install_error_handlers
 from sportsneurd.api.mlb import create_sport_router as create_mlb_router
@@ -58,6 +62,7 @@ from sportsneurd.application.predictions import predictions_source
 from sportsneurd.application.process_io import read_process_disk_io
 from sportsneurd.application.process_manager import ProcessManager
 from sportsneurd.application.simulation_workers import build_simulation_dependencies
+from sportsneurd.application.snapshot_scheduler import SnapshotService, snapshot_job
 from sportsneurd.application.tournament import TournamentService
 from sportsneurd.application.training import TrainingService
 from sportsneurd.application.worker_lifecycle import (
@@ -222,6 +227,9 @@ class RequestSizeLimitMiddleware:
         await self.app(scope, replay_receive, send)
 
 
+UI_APP_DIR = Path(__file__).resolve().parents[3] / "ui-app"
+
+
 def balldontlie_interval_for(settings: AppSettings) -> Callable[[str], float]:
     def interval_for(sport: str) -> float:
         if sport == "NCAABB":
@@ -322,6 +330,7 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
         app.include_router(create_odds_router(dependencies.odds))
     if dependencies.settings_store is not None:
         app.include_router(create_settings_router(dependencies.settings_store))
+    app.include_router(create_snapshot_router(SnapshotService(ui_app_dir=UI_APP_DIR)))
 
     @app.get("/status")
     def status() -> dict[str, object]:
@@ -589,6 +598,7 @@ def create_application() -> FastAPI:
                 settings.resource_root, sport
             ),
         ),
+        snapshot_job(ui_app_dir=UI_APP_DIR),
     ]
     daily_scheduler = (
         None

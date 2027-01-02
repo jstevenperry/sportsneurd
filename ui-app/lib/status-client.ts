@@ -8,6 +8,7 @@ const runDescriptions: Record<RunType, string> = {
   SIMULATION: "Simulation",
   DOWNLOAD: "Data download",
   ODDS_DOWNLOAD: "Odds download",
+  PREDICTIONS_SNAPSHOT: "Predictions snapshot",
 };
 
 export function workerDescription(status: StatusResponse): string {

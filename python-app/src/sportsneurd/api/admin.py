@@ -10,6 +10,28 @@ from sportsneurd.application.data_download import (
     DownloadService,
 )
 from sportsneurd.application.odds_download import OddsDownloadService
+from sportsneurd.application.snapshot_scheduler import SnapshotService
+
+
+def create_snapshot_router(snapshot: SnapshotService) -> APIRouter:
+    router = APIRouter(prefix="/admin", tags=["admin"])
+
+    @router.post("/predictions/snapshot", status_code=202, response_model=None)
+    def start_predictions_snapshot(
+        sport: Annotated[str, Query(pattern=r"^[A-Za-z]+$", max_length=16)],
+    ) -> dict[str, str] | JSONResponse:
+        if not snapshot.start(sport):
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "code": "conflict",
+                    "message": "A predictions snapshot is already running.",
+                    "details": {},
+                },
+            )
+        return {"state": "RUNNING"}
+
+    return router
 
 
 def create_odds_router(odds: OddsDownloadService) -> APIRouter:

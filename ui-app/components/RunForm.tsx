@@ -14,6 +14,7 @@ import {
   startDownload,
   startOddsDownload,
 } from "@/lib/download-client";
+import { startPredictionsSnapshot } from "@/lib/snapshot-client";
 import type { FetchLike, RunType } from "@/lib/types";
 import type { WorkerLease } from "@/lib/worker-client";
 
@@ -23,6 +24,7 @@ const RUN_TYPES: { value: RunType; label: string }[] = [
   { value: "SIMULATION", label: "Simulation" },
   { value: "DOWNLOAD", label: "Download Season Data" },
   { value: "ODDS_DOWNLOAD", label: "Download Odds" },
+  { value: "PREDICTIONS_SNAPSHOT", label: "Predictions snapshot" },
 ];
 
 const YEAR_FIELDS = new Set(["years_to_train", "years_to_evaluate"]);
@@ -60,7 +62,8 @@ export function RunForm({ baseUrl, metadataPort, sports, acquireTarget, fetchImp
   const [releaseError, setReleaseError] = useState<string | null>(null);
   const isDownload = runType === "DOWNLOAD";
   const isOddsDownload = runType === "ODDS_DOWNLOAD";
-  const usesTrainingFields = !isDownload && !isOddsDownload;
+  const isSnapshot = runType === "PREDICTIONS_SNAPSHOT";
+  const usesTrainingFields = !isDownload && !isOddsDownload && !isSnapshot;
 
   const key = `${metadataPort}/${sport}`;
 
@@ -162,6 +165,10 @@ export function RunForm({ baseUrl, metadataPort, sports, acquireTarget, fetchImp
       await submitOddsDownload();
       return;
     }
+    if (isSnapshot) {
+      await submitSnapshot();
+      return;
+    }
     const values: Record<string, string> = {};
     for (const field of visible) values[field.name] = valueOf(field);
     const built = buildRequestBody(visible, values);
@@ -177,7 +184,7 @@ export function RunForm({ baseUrl, metadataPort, sports, acquireTarget, fetchImp
         baseUrl,
         port: lease.port,
         sport,
-        runType: runType as Exclude<RunType, "DOWNLOAD" | "ODDS_DOWNLOAD">,
+        runType: runType as Exclude<RunType, "DOWNLOAD" | "ODDS_DOWNLOAD" | "PREDICTIONS_SNAPSHOT">,
         body: built.body,
         leaseId: lease.leaseId,
         fetchImpl,
@@ -223,6 +230,26 @@ export function RunForm({ baseUrl, metadataPort, sports, acquireTarget, fetchImp
     try {
       const outcome = await withTarget((lease) =>
         startOddsDownload(baseUrl, lease.port, sport, fetchImpl, lease.leaseId),
+      );
+      if (outcome.ok) {
+        setDownloadMessage(outcome.message);
+      } else {
+        setDownloadError(outcome.message);
+      }
+    } catch (error) {
+      setDownloadError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function submitSnapshot() {
+    setDownloadError(null);
+    setDownloadMessage(null);
+    setPending(true);
+    try {
+      const outcome = await withTarget((lease) =>
+        startPredictionsSnapshot(baseUrl, lease.port, sport, fetchImpl, lease.leaseId),
       );
       if (outcome.ok) {
         setDownloadMessage(outcome.message);
@@ -417,8 +444,8 @@ export function RunForm({ baseUrl, metadataPort, sports, acquireTarget, fetchImp
         {(!fieldsReady || !displayed.some((field) => field.name === "years_to_evaluate")) && submitButton}
       </form>
 
-      {(isDownload || isOddsDownload) && downloadError && <p role="alert">{downloadError}</p>}
-      {(isDownload || isOddsDownload) && downloadMessage && <p>{downloadMessage}</p>}
+      {(isDownload || isOddsDownload || isSnapshot) && downloadError && <p role="alert">{downloadError}</p>}
+      {(isDownload || isOddsDownload || isSnapshot) && downloadMessage && <p>{downloadMessage}</p>}
       {releaseError && <p role="alert">{releaseError}</p>}
 
       {errors.length > 0 && (
