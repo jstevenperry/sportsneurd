@@ -3,5 +3,11 @@
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./cloudflare-pages/public"
-  }
+  },
+  "routes": [
+    {
+      "pattern": "sportsneurd.com",
+      "custom_domain": true
+    }
+  ]
 }
